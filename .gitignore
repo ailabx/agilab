@@ -22,3 +22,10 @@ _site/
 
 # Windows 保留名误生成文件
 nul
+
+# 会话/运行日志与本地大数据产物（不入库）
+.workbuddy/
+.backend_*.log
+alphalab/auto/data/
+alphalab/auto/runs/
+reports/
