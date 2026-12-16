@@ -1049,6 +1049,7 @@ def build_about_page(as_of: str) -> str:
     wechat = _cfg("contact", "wechat", "")
     wechat_qr = _cfg("contact", "wechat_qr", "")
     xe_name = _cfg("xiaoe", "name", "小鹅通店铺")
+    xe_title = _cfg("xiaoe", "title", "小鹅通店铺")
     xe_url = _cfg("xiaoe", "url", "")
     xe_desc = _cfg("xiaoe", "desc", "")
     xe_qr = _cfg("xiaoe", "qr", "")
@@ -1068,7 +1069,7 @@ def build_about_page(as_of: str) -> str:
         cards.append(f"""
         <div class="contact-card">
           <div class="ico">店</div>
-          <h3>小鹅通店铺</h3>
+          <h3>{esc(xe_title)}</h3>
           {url_html}
           <p>{esc(xe_desc)}</p>
           {qr}

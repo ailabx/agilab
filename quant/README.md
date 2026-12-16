@@ -100,10 +100,11 @@ wechat = "quant-research"
 wechat_qr = ""              # 可选：site/assets/qr_wechat.png，留空则按微信号自动生成二维码
 
 [xiaoe]
-name = "小鹅通店铺"
-url = "https://你的店铺.xiaoe-tech.com"
-desc = "策略专栏 · 因子研究 · 过拟合审计系列课程"
-qr = ""                     # 可选：site/assets/qr_xiaoe.png，留空则按 url 自动生成二维码
+title = "核心课程"           # 卡片小标题（留空默认「小鹅通店铺」）
+name = "以交易为生：“第二曲线”实盘导向实战策略课"
+url = ""                     # 店铺主页链接（可点击）；留空则仅展示二维码
+desc = "全站策略代码详解课程 ·「授人以渔」"
+qr = "assets/qr_xiaoe.png"   # 课程二维码图片
 
 [qq]
 name = "QQ 交流群"
