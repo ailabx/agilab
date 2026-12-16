@@ -15,3 +15,10 @@ notebook/
 bak/
 
 alphalab/dev/
+web/
+alphalab/lab/strategies/examples/
+# quant 站点构建产物
+_site/
+
+# Windows 保留名误生成文件
+nul

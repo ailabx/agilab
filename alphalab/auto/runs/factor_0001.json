@@ -1,0 +1,60 @@
+{
+  "description": "factor_baseline",
+  "factor_exprs": [
+    "cs_rank(-ts_mean(close, 20) / (ts_std(close, 20) + 1e-9))",
+    "cs_rank(ts_mean(close, 5) / (ts_std(close, 5) + 1e-9))",
+    "cs_rank(ts_corr(close, volume, 20))"
+  ],
+  "ic_results": {
+    "f000": {
+      "ic_mean": 0.02236184597725778,
+      "ic_std": 0.17862616742457232,
+      "ir": 0.12518796195698736,
+      "ic_positive_pct": 0.5450733752620545,
+      "t_stat": 3.866666884885978,
+      "long_annual": 0.2906393213954668,
+      "short_annual": -0.025307247230678342,
+      "ls_annual": 0.3241121170328831,
+      "ls_sharpe": 1.8354085788402565,
+      "ls_max_drawdown": 0.1348856948072107,
+      "days": 954
+    },
+    "f001": {
+      "ic_mean": -0.04942361525746791,
+      "ic_std": 0.22298124171400877,
+      "ir": -0.22164920535875585,
+      "ic_positive_pct": 0.3849329205366357,
+      "t_stat": -6.899666019876384,
+      "long_annual": -0.04143723454029946,
+      "short_annual": 0.8112105536520899,
+      "ls_annual": -0.47155641135942394,
+      "ls_sharpe": -3.4302238331136756,
+      "ls_max_drawdown": 0.9279536764179013,
+      "days": 969
+    },
+    "f002": {
+      "ic_mean": 0.03375128755993777,
+      "ic_std": 0.14185944606495987,
+      "ir": 0.23792061972779632,
+      "ic_positive_pct": 0.589098532494759,
+      "t_stat": 7.348628162697596,
+      "long_annual": 0.3840099685990528,
+      "short_annual": -0.12622157326830974,
+      "ls_annual": 0.5835474476905378,
+      "ls_sharpe": 3.5170835127755393,
+      "ls_max_drawdown": 0.10522907286599714,
+      "days": 954
+    }
+  },
+  "backtest": {
+    "days": 484,
+    "total_return": -0.5623601299468515,
+    "annual_return": -0.3496554581106227,
+    "sharpe": -2.6271872815774118,
+    "max_drawdown": 0.5710895940039069,
+    "mean_turnover": 0.940280753510567
+  },
+  "reward": -2.6271872815774118,
+  "feasible": false,
+  "target_met": false
+}

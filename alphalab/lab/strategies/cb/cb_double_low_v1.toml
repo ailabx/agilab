@@ -1,0 +1,52 @@
+# 可转债双低轮动策略 v1（基线）
+#
+# 全市场动态池，每月首个交易日调仓，按双低升序取 Top10 等权持有。
+# 双低 = 转债价格 + 转股溢价率 × 100，经典可转债量化基线策略。
+#
+# 信号规则：
+#   买入：双低排名前 10（order_by 降序 → 用负号实现升序）
+#   卖出：跌出前 12（buffer=2 缓冲）或溢价率 > 50%（妖债）
+#   排序：-double_low（双低越小越优）
+#
+# 回测口径：
+#   - 2020-01-01 起全市场（数据构建起点，与 CBDownloader.DEFAULT_START 对齐）
+#   - 剔除价格 < 60 的违约风险券、20日日均成交额 < 500万的低流动性券
+#   - 基准 511380.SH（转债ETF，2020 前无数据自动回退 510300.SH）
+#   - 佣金万 5（转债高频轮动实际成本口径）
+
+[id]
+name = "cb_double_low_v1"
+description = "可转债双低轮动：全市场双低 Top10 等权，月频调仓（基线）"
+
+[universe]
+# symbols 留空 = 全市场动态池（provider 按上市/退市动态给出）
+symbols = []
+data_category = "cb_bars"
+min_price = 60.0
+min_amount_wan = 500.0
+warmup_days = 40
+
+[signal]
+buy_rules = ["premium_rate <= 0.5"]
+sell_rules = ["premium_rate > 0.5"]
+buy_at_least_count = 1
+sell_at_least_count = 1
+order_by = "-double_low"
+order_by_topk = 10
+order_by_topk_buffer = 2
+order_by_topk_strict = true
+
+[weight]
+method = "WeightEqually"
+max_weight = 0.12
+
+[rebalance]
+period = "RunMonthly"
+threshold = 0.05
+
+[backtest]
+start_date = "20200101"
+end_date = ""
+capital = 1000000.0
+commission = 0.0005
+benchmark = "511380.SH"

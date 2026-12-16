@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}{{ symbol }} - 场外基金详情{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="m-0" id="symbol-title">{{ symbol }}</h2>
+        <div class="text-muted mt-1">
+            <span id="fund-name">-</span> · <span id="fund-type">-</span> · <span id="fund-invest-type">-</span> ·
+            <span id="fund-management">-</span>
+        </div>
+    </div>
+    <a href="/quant/fund-screen" class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-left"></i> 返回筛选</a>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #dbeafe, #bfdbfe); color: #1e40af;"><i class="bi bi-graph-up"></i></div>
+            <div class="num" id="latest-nav">-</div>
+            <div class="label">最新复权净值</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #dcfce7, #bbf7d0); color: #166534;"><i class="bi bi-calendar"></i></div>
+            <div class="num" id="latest-date">-</div>
+            <div class="label">最新净值日</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #fef3c7, #fde68a); color: #92400e;"><i class="bi bi-percent"></i></div>
+            <div class="num" id="day-pct">-</div>
+            <div class="label">日涨跌幅</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #fce7f3, #fbcfe8); color: #9d174d;"><i class="bi bi-hourglass-split"></i></div>
+            <div class="num" id="first-date">-</div>
+            <div class="label">成立（数据起始）</div>
+        </div>
+    </div>
+</div>
+
+<!-- 区间年化 -->
+<div class="row g-4 mb-4">
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-1y">-</div>
+            <div class="label">近1年年化</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-3y">-</div>
+            <div class="label">近3年年化</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-5y">-</div>
+            <div class="label">近5年年化</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-inception">-</div>
+            <div class="label">成立至今年化</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-line"></i> 净值走势</span>
+        <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-outline-primary active" id="nav-adj" onclick="setNavMode('adj')">复权净值</button>
+            <button type="button" class="btn btn-outline-primary" id="nav-unit" onclick="setNavMode('unit')">单位净值</button>
+        </div>
+    </div>
+    <div class="card-body"><canvas id="navChart" height="120"></canvas></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const symbol = "{{ symbol }}";
+let allData = null;
+let navChart = null;
+let currentMode = 'adj';
+
+function formatPct(v) {
+    if (v === null || v === undefined) return '-';
+    const sign = v > 0 ? '+' : '';
+    return `${sign}${(v * 100).toFixed(2)}%`;
+}
+function pctClass(v) {
+    if (v === null || v === undefined || v === 0) return 'num text-muted';
+    return v > 0 ? 'num text-danger' : 'num text-success';
+}
+
+function setNavMode(mode) {
+    currentMode = mode;
+    document.getElementById('nav-adj').classList.toggle('active', mode === 'adj');
+    document.getElementById('nav-unit').classList.toggle('active', mode === 'unit');
+    renderChart();
+}
+
+function renderChart() {
+    if (!allData) return;
+    const values = currentMode === 'adj' ? allData.adj_navs : allData.unit_navs;
+    const label = currentMode === 'adj' ? '复权净值' : '单位净值';
+    navChart.data.datasets[0].label = label;
+    navChart.data.datasets[0].data = values;
+    navChart.update();
+}
+
+async function loadDetail() {
+    const res = await fetch(`/api/fund/${symbol}`);
+    const data = await res.json();
+    if (data.error) {
+        document.querySelector('.main').innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    allData = data;
+
+    document.getElementById('symbol-title').textContent = data.symbol;
+    document.getElementById('fund-name').textContent = data.name || '-';
+    document.getElementById('fund-type').textContent = data.fund_type || '-';
+    document.getElementById('fund-invest-type').textContent = data.invest_type || '-';
+    document.getElementById('fund-management').textContent = data.management || '-';
+    document.getElementById('latest-nav').textContent = data.latest_nav !== null ? Number(data.latest_nav).toFixed(4) : '-';
+    document.getElementById('latest-date').textContent = data.latest_date || '-';
+    document.getElementById('first-date').textContent = data.first_date || '-';
+
+    const dayEl = document.getElementById('day-pct');
+    dayEl.textContent = data.day_pct !== null ? formatPct(data.day_pct) : '-';
+    dayEl.className = pctClass(data.day_pct);
+
+    const rets = data.rets || {};
+    const retMap = [
+        ['ret-1y', rets.ret_1y], ['ret-3y', rets.ret_3y],
+        ['ret-5y', rets.ret_5y], ['ret-inception', rets.ret_inception],
+    ];
+    retMap.forEach(([id, v]) => {
+        const el = document.getElementById(id);
+        el.textContent = v !== null && v !== undefined ? formatPct(v) : '-';
+        el.className = pctClass(v);
+    });
+
+    navChart = new Chart(document.getElementById('navChart'), {
+        type: 'line',
+        data: {
+            labels: data.dates,
+            datasets: [{
+                label: '复权净值',
+                data: data.adj_navs,
+                borderColor: '#7c3aed',
+                backgroundColor: 'rgba(124, 58, 237, 0.08)',
+                fill: true,
+                pointRadius: 0,
+                tension: 0.2
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                title: { display: false },
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        title: ctx => ctx[0].label,
+                        label: ctx => (currentMode === 'adj' ? '复权净值: ' : '单位净值: ') + ctx.parsed.y.toFixed(4)
+                    }
+                }
+            },
+            scales: { x: { ticks: { maxTicksLimit: 8 } }, y: {} }
+        }
+    });
+}
+
+loadDetail();
+</script>
+{% endblock %}

@@ -1,0 +1,10 @@
+{
+  "start_date": "20180101",
+  "end_date": "20251111",
+  "history_days": 60,
+  "buy_cost": 0.0005,
+  "sell_cost": 0.0015,
+  "max_drawdown": 0.35,
+  "min_days": 10,
+  "target_reward": 1.0
+}

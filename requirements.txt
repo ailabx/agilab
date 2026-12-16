@@ -7,3 +7,8 @@ akshare
 sqlalchemy
 greenlet
 vectorbt
+wxpython
+lightgbm
+xgboost
+scikit-learn
+pyarrow

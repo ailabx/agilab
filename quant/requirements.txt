@@ -1,0 +1,15 @@
+# 核心依赖 —— 跑 ETF / 基金回测、期货回测、报告生成
+pandas>=2.0
+numpy>=1.24
+pyarrow>=12.0          # data/fut/panel.parquet 读写（期货模块需要）
+tushare>=1.2.89        # 数据下载（仅更新数据时需要，纯回测可离线）
+
+# 测试
+pytest>=7.0
+
+# ---- 可选（按需手动安装）----
+# tomli>=2.0           # 仅 Python < 3.11（3.11+ 已内置 tomllib）
+# tomli-w>=1.0         # 仅首次自动生成 ~/.agilab/config.toml；缺失会退回手写格式
+# matplotlib>=3.7      # reports/article/*/make_figs.py 出图
+# akshare>=1.12        # futures_data.py --inv 已弃用分支（仅 akshare 库存补充）
+# gm>=3.0              # strategies/juejin/ 下的掘金 SDK 示例策略，与主引擎无关

@@ -1,0 +1,12 @@
+,value
+name,etf_trend_rotation_rsrs_v5
+start_date,2020-01-02 00:00:00
+end_date,2026-11-17 00:00:00
+total_return,4.35
+annual_return,0.29
+annual_volatility,0.14
+max_drawdown,-0.09
+sharpe_ratio,1.88
+annual_return_benchmark,0.01
+trade_count,1107
+total_commission,73575.48

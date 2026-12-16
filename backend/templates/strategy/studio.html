@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}策略工坊 - AGI实验室{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-joystick"></i> 策略工坊</h2>
+    <div>
+        <button class="btn btn-outline-primary me-2" id="btnLoadExample"><i class="bi bi-file-earmark-code"></i> 加载示例</button>
+        <button class="btn btn-primary" id="btnRunBacktest"><i class="bi bi-play-fill"></i> 运行回测</button>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-5">
+        <div class="card">
+            <div class="card-header">策略配置 (TOML)</div>
+            <div class="card-body p-0">
+                <textarea id="strategyConfig" class="form-control font-monospace" rows="28" style="border:0;resize:none;">
+name = "小市值策略"
+description = "选择总市值最小的 50 只股票，等权持有，次日开盘买入"
+
+[universe]
+all_stocks = true
+exclude_st = true
+min_price = 3.0
+
+[signal]
+type = "bottom_n"
+factor = "total_mv_rank"
+direction = "long"
+top_n = 50
+
+[weight]
+method = "equal"
+
+[rebalance]
+frequency = "daily"
+time = "close"
+
+[risk]
+max_positions = 50
+
+[backtest]
+start_date = "20220101"
+end_date = "20241231"
+initial_cash = 1000000.0
+commission = 0.003
+slippage = 0.002
+</textarea>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-7">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>回测结果</span>
+                <span id="loading" class="spinner-border spinner-border-sm d-none"></span>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-warning py-2 small">
+                    <i class="bi bi-exclamation-triangle"></i> 当前为向量化回测初版，未处理涨跌停、ST、停牌，结果仅供研究参考。
+                </div>
+                <div id="metrics" class="row mb-4"></div>
+                <div id="dateRange" class="text-muted small mb-2"></div>
+                <div id="chartContainer" style="height: 350px;"></div>
+                <div id="errorMsg" class="alert alert-danger d-none mt-3"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<script>
+let chart = null;
+
+document.getElementById('btnRunBacktest').addEventListener('click', runBacktest);
+document.getElementById('btnLoadExample').addEventListener('click', loadExample);
+
+function parseToml(toml) {
+    // 简单的 TOML 解析器，仅用于前端预览
+    const data = { universe: {}, signal: {}, weight: {}, rebalance: {}, risk: {}, backtest: {} };
+    let current = null;
+    toml.split('\n').forEach(line => {
+        line = line.trim();
+        if (!line || line.startsWith('#')) return;
+        if (line.startsWith('[')) {
+            const section = line.replace(/[\[\]]/g, '');
+            current = section;
+            return;
+        }
+        if (!current) {
+            const [k, v] = line.split('=').map(s => s.trim());
+            if (v.startsWith('"')) data[k] = v.replace(/"/g, '');
+            else data[k] = isNaN(Number(v)) ? v : Number(v);
+        } else {
+            const [k, v] = line.split('=').map(s => s.trim());
+            if (v.startsWith('"')) data[current][k] = v.replace(/"/g, '');
+            else if (v === 'true') data[current][k] = true;
+            else if (v === 'false') data[current][k] = false;
+            else data[current][k] = isNaN(Number(v)) ? v : Number(v);
+        }
+    });
+    return data;
+}
+
+async function runBacktest() {
+    const toml = document.getElementById('strategyConfig').value;
+    const loading = document.getElementById('loading');
+    const errorMsg = document.getElementById('errorMsg');
+    loading.classList.remove('d-none');
+    errorMsg.classList.add('d-none');
+
+    try {
+        const res = await fetch('/api/strategies/backtest', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ toml })
+        });
+        const data = await res.json();
+        loading.classList.add('d-none');
+        if (!res.ok) {
+            throw new Error(data.detail || '回测失败');
+        }
+        renderMetrics(data.metrics);
+        renderDateRange(data.dates);
+        renderChart(data);
+    } catch (e) {
+        loading.classList.add('d-none');
+        errorMsg.textContent = e.message;
+        errorMsg.classList.remove('d-none');
+    }
+}
+
+function renderMetrics(metrics) {
+    const container = document.getElementById('metrics');
+    const items = [
+        { key: 'annual_return', label: '年化收益', fmt: v => (v * 100).toFixed(2) + '%' },
+        { key: 'max_drawdown', label: '最大回撤', fmt: v => (v * 100).toFixed(2) + '%' },
+        { key: 'sharpe_ratio', label: '夏普比率', fmt: v => v.toFixed(2) },
+        { key: 'total_return', label: '总收益', fmt: v => (v * 100).toFixed(2) + '%' },
+        { key: 'calmar_ratio', label: 'Calmar', fmt: v => v.toFixed(2) },
+        { key: 'win_rate', label: '胜率', fmt: v => (v * 100).toFixed(2) + '%' }
+    ];
+    container.innerHTML = items.map(item => `
+        <div class="col-md-4 col-lg-2">
+            <div class="card text-center">
+                <div class="card-body">
+                    <div class="text-muted small">${item.label}</div>
+                    <div class="fw-bold fs-5">${item.fmt(metrics[item.key] || 0)}</div>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function renderChart(data) {
+    const chartDom = document.getElementById('chartContainer');
+    if (chart) chart.dispose();
+    chart = echarts.init(chartDom);
+    const option = {
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['净值', '累计收益'] },
+        grid: { left: '8%', right: '5%', bottom: '18%' },
+        dataZoom: [{ type: 'inside' }, { type: 'slider', bottom: 10 }],
+        xAxis: { type: 'category', data: data.dates, axisLabel: { rotate: 45, interval: 'auto' } },
+        yAxis: [{ type: 'value', name: '净值' }, { type: 'value', name: '收益' }],
+        series: [
+            { name: '净值', type: 'line', data: data.nav, smooth: true, itemStyle: { color: '#6366f1' }, showSymbol: false },
+            { name: '累计收益', type: 'line', yAxisIndex: 1, data: data.cumulative_return, smooth: true, itemStyle: { color: '#10b981' }, showSymbol: false }
+        ]
+    };
+    chart.setOption(option);
+}
+
+function renderDateRange(dates) {
+    if (!dates || dates.length < 2) return;
+    const el = document.getElementById('dateRange');
+    if (!el) return;
+    el.textContent = `回测区间：${dates[0]} 至 ${dates[dates.length - 1]}，共 ${dates.length} 个交易日`;
+}
+
+function loadExample() {
+    document.getElementById('strategyConfig').value = `name = "小市值策略"
+description = "选择总市值最小的 50 只股票，等权持有，次日开盘买入"
+
+[universe]
+all_stocks = true
+exclude_st = true
+min_price = 3.0
+
+[signal]
+type = "bottom_n"
+factor = "total_mv_rank"
+direction = "long"
+top_n = 50
+
+[weight]
+method = "equal"
+
+[rebalance]
+frequency = "daily"
+time = "close"
+
+[risk]
+max_positions = 50
+
+[backtest]
+start_date = "20220101"
+end_date = "20241231"
+initial_cash = 1000000.0
+commission = 0.003
+slippage = 0.002`;
+}
+</script>
+{% endblock %}

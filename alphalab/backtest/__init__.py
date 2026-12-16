@@ -1,73 +1,23 @@
-"""Alphalab backtest engine."""
+"""
+backtest 包 —— 事件驱动回测引擎（ETF / A 股适用）
 
-from __future__ import annotations
+数据层通过 :class:`DataProvider` 注入，默认实现为 :class:`StorageDataProvider`，
+也可替换为任意符合接口的实现，避免与 alphalab/data 强耦合。
+"""
 
-from .broker import ChinaFeeModel, SimulationBroker
-from .calendar import TradingCalendar
-from .context import Context
-from .data_portal import BacktestDataPortal
-from .engine import BacktestEngine
-from .portfolio import Portfolio
-from .result import BacktestResult
-from .algo_strategy import AlgoStrategy
-from .algos import (
-    Algo,
-    AlgoTarget,
-    PrintWeights,
-    Rebalance,
-    RunMonthly,
-    RunQuarterly,
-    SelectAll,
-    SelectMomentum,
-    SelectWhere,
-    WeighEqually,
-    WeighTarget,
-)
-from .strategy import Strategy
+from alphalab.backtest.strategy import StrategyConfig
+from alphalab.backtest.engine import Engine
+from alphalab.backtest.performance import PerformanceOne, Performance
+from alphalab.backtest.data_provider import DataProvider, StorageDataProvider
+from alphalab.backtest.backtest import backtest
+
 
 __all__ = [
-    "Algo",
-    "AlgoStrategy",
-    "AlgoTarget",
-    "BacktestEngine",
-    "BacktestDataPortal",
-    "BacktestResult",
-    "ChinaFeeModel",
-    "Context",
-    "Portfolio",
-    "PrintWeights",
-    "Rebalance",
-    "RunMonthly",
-    "RunQuarterly",
-    "SelectAll",
-    "SelectMomentum",
-    "SelectWhere",
-    "SimulationBroker",
-    "Strategy",
-    "TradingCalendar",
-    "WeighEqually",
-    "WeighTarget",
+    "StrategyConfig",
+    "Engine",
+    "PerformanceOne",
+    "Performance",
+    "DataProvider",
+    "StorageDataProvider",
+    "backtest",
 ]
-
-
-def run_algorithm(
-    *,
-    start: str,
-    end: str,
-    strategy: Strategy,
-    capital_base: float = 1_000_000.0,
-    execution: str = "close",
-    adjusted: str = "qfq",
-    datalake_dir: str | None = None,
-) -> BacktestResult:
-    """Convenience entry point."""
-    engine = BacktestEngine(
-        start=start,
-        end=end,
-        capital_base=capital_base,
-        strategy=strategy,
-        execution=execution,
-        adjusted=adjusted,
-        datalake_dir=datalake_dir,
-    )
-    return engine.run()

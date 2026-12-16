@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# 本地临时
+.tmp_shots/
+site/data/.DS_Store
+
+# 编辑器
+.idea/
+.vscode/
+
+# 空目录（pos_report 导入时创建），站点不用
+reports/

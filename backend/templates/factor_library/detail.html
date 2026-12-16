@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+{% block title %}因子详情 - {{ factor_name }}{% endblock %}
+{% block content %}
+<div class="mb-4">
+    <a href="/factor-library" class="btn btn-sm btn-outline-secondary mb-2"><i class="bi bi-arrow-left"></i> 返回因子库</a>
+    <h2 id="factorTitle">因子详情</h2>
+</div>
+
+<div class="row">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">基本信息</div>
+            <div class="card-body">
+                <form id="factorForm">
+                    <div class="mb-3">
+                        <label class="form-label">显示名称</label>
+                        <input class="form-control" id="d_display_name">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">公式类型</label>
+                        <select class="form-select" id="d_formula_type">
+                            <option value="expression">expression</option>
+                            <option value="python">python</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">公式</label>
+                        <textarea class="form-control font-monospace" id="d_formula" rows="4"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">分类</label>
+                        <input class="form-control" id="d_category">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">子分类</label>
+                        <input class="form-control" id="d_sub_category">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">描述</label>
+                        <textarea class="form-control" id="d_description" rows="3"></textarea>
+                    </div>
+                    <div class="mb-3 form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="d_is_active">
+                        <label class="form-check-label" for="d_is_active">启用</label>
+                    </div>
+                <button type="button" class="btn btn-primary" id="btnUpdate">更新</button>
+                <button type="button" class="btn btn-outline-primary ms-2" id="btnCopy">复制</button>
+                <button type="button" class="btn btn-outline-info ms-2" id="btnValidateDetail">验证</button>
+                <button type="button" class="btn btn-outline-success ms-2" id="btnComputeDetail">计算今年</button>
+                <button type="button" class="btn btn-outline-warning ms-2" id="btnEvaluate">评估</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">元数据</div>
+            <div class="card-body" id="metaBody"></div>
+        </div>
+        <div class="card mt-3">
+            <div class="card-header">版本快照</div>
+            <ul class="list-group list-group-flush" id="versionList"></ul>
+        </div>
+        <div class="card mt-3">
+            <div class="card-header">最近计算日志</div>
+            <ul class="list-group list-group-flush" id="logList"></ul>
+        </div>
+    </div>
+</div>
+
+<!-- 评估面板 -->
+<div class="card mt-4" id="evalPanel" style="display:none;">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>因子评估</span>
+        <button class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('evalPanel').style.display='none'">收起</button>
+    </div>
+    <div class="card-body">
+        <div class="row mb-3" id="evalMetrics"></div>
+        <div style="height: 300px;" id="evalChart"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<script>
+const name = window.location.pathname.split('/').pop();
+
+document.getElementById('factorTitle').textContent = `因子: ${name}`;
+
+async function loadFactor() {
+    const res = await fetch(`/api/factors/${name}`);
+    const f = await res.json();
+    document.getElementById('d_display_name').value = f.display_name;
+    document.getElementById('d_formula_type').value = f.formula_type;
+    document.getElementById('d_formula').value = f.formula;
+    document.getElementById('d_category').value = f.category;
+    document.getElementById('d_sub_category').value = f.sub_category || '';
+    document.getElementById('d_description').value = f.description || '';
+    document.getElementById('d_is_active').checked = f.is_active;
+
+    document.getElementById('metaBody').innerHTML = `
+        <p><strong>代码:</strong> <span class="font-monospace">${f.name}</span></p>
+        <p><strong>来源:</strong> ${f.source}</p>
+        <p><strong>版本:</strong> ${f.version}</p>
+        <p><strong>创建时间:</strong> ${f.created_at}</p>
+        <p><strong>更新时间:</strong> ${f.updated_at}</p>
+        <p><strong>依赖字段:</strong> ${f.dependencies.join(', ') || '无'}</p>
+    `;
+}
+
+async function loadVersions() {
+    const res = await fetch(`/api/factors/${name}/versions`);
+    const data = await res.json();
+    const list = document.getElementById('versionList');
+    list.innerHTML = (data.data || []).map(v => `
+        <li class="list-group-item">
+            <div class="d-flex justify-content-between"><span>版本 ${v.version}</span><small class="text-muted">${v.created_at}</small></div>
+            <code class="small text-muted">${v.formula}</code>
+        </li>
+    `).join('') || '<li class="list-group-item text-muted">无版本记录</li>';
+}
+
+async function loadLogs() {
+    const res = await fetch(`/api/factors/${name}/compute-log`);
+    const data = await res.json();
+    const list = document.getElementById('logList');
+    list.innerHTML = (data.data || []).slice(0, 5).map(l => `
+        <li class="list-group-item">
+            <span class="badge ${l.status === 'success' ? 'bg-success' : l.status === 'failed' ? 'bg-danger' : 'bg-warning'}">${l.status}</span>
+            <small class="text-muted ms-2">${l.year}</small>
+        </li>
+    `).join('') || '<li class="list-group-item text-muted">无计算记录</li>';
+}
+
+document.getElementById('btnUpdate').addEventListener('click', async () => {
+    const payload = {
+        display_name: document.getElementById('d_display_name').value.trim(),
+        formula_type: document.getElementById('d_formula_type').value,
+        formula: document.getElementById('d_formula').value.trim(),
+        category: document.getElementById('d_category').value.trim(),
+        sub_category: document.getElementById('d_sub_category').value.trim(),
+        description: document.getElementById('d_description').value.trim(),
+        is_active: document.getElementById('d_is_active').checked,
+    };
+    const res = await fetch(`/api/factors/${name}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok) { alert('更新成功'); loadFactor(); loadVersions(); }
+    else alert(data.detail || '更新失败');
+});
+
+document.getElementById('btnCopy').addEventListener('click', async () => {
+    const newName = prompt('请输入新因子代码');
+    if (!newName) return;
+    const res = await fetch(`/api/factors/${name}/copy?new_name=${encodeURIComponent(newName)}`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) window.location.href = `/factor-library/${data.name}`;
+    else alert(data.detail || '复制失败');
+});
+
+document.getElementById('btnValidateDetail').addEventListener('click', async () => {
+    const formula = document.getElementById('d_formula').value;
+    const res = await fetch('/api/factors/validate-formula', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ formula })
+    });
+    const data = await res.json();
+    alert(`${data.valid ? '验证通过' : '验证失败'}: ${data.message}`);
+});
+
+document.getElementById('btnComputeDetail').addEventListener('click', async () => {
+    const year = new Date().getFullYear();
+    const res = await fetch(`/api/factors/${name}/compute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, force: false })
+    });
+    const data = await res.json();
+    alert(JSON.stringify(data));
+    loadLogs();
+});
+
+document.getElementById('btnEvaluate').addEventListener('click', async () => {
+    const btn = document.getElementById('btnEvaluate');
+    btn.disabled = true;
+    btn.textContent = '评估中...';
+    try {
+        const res = await fetch(`/api/factors/${name}/evaluate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ start_year: 2022, end_year: 2024, forward_days: 1, quantiles: 10 })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || '评估失败');
+        renderEvaluation(data);
+    } catch (e) {
+        alert(e.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '评估';
+    }
+});
+
+function renderEvaluation(data) {
+    document.getElementById('evalPanel').style.display = 'block';
+    const metrics = data.metrics;
+    const items = [
+        { k: 'ic_mean', label: 'IC均值', fmt: v => v.toFixed(4) },
+        { k: 'rank_ic_mean', label: 'RankIC均值', fmt: v => v.toFixed(4) },
+        { k: 'ir', label: 'IR', fmt: v => v.toFixed(4) },
+        { k: 'rank_ir', label: 'RankIR', fmt: v => v.toFixed(4) },
+        { k: 'turnover_mean', label: '换手', fmt: v => (v*100).toFixed(2)+'%' },
+        { k: 'autocorr_mean', label: '自相关', fmt: v => v.toFixed(4) },
+    ];
+    document.getElementById('evalMetrics').innerHTML = items.map(it => `
+        <div class="col-md-2 col-sm-4 text-center">
+            <div class="text-muted small">${it.label}</div>
+            <div class="fw-bold">${it.fmt(metrics[it.k] || 0)}</div>
+        </div>
+    `).join('');
+
+    const chartDom = document.getElementById('evalChart');
+    if (window.evalChart) window.evalChart.dispose();
+    window.evalChart = echarts.init(chartDom);
+    window.evalChart.setOption({
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['IC', 'RankIC'] },
+        grid: { left: '8%', right: '5%', bottom: '15%' },
+        xAxis: { type: 'category', data: data.dates, axisLabel: { rotate: 45, interval: 'auto' } },
+        yAxis: { type: 'value' },
+        dataZoom: [{ type: 'inside' }, { type: 'slider', bottom: 0 }],
+        series: [
+            { name: 'IC', type: 'line', data: data.ic_series, showSymbol: false, itemStyle: { color: '#6366f1' } },
+            { name: 'RankIC', type: 'line', data: data.rank_ic_series, showSymbol: false, itemStyle: { color: '#10b981' } }
+        ]
+    });
+}
+
+loadFactor();
+loadVersions();
+loadLogs();
+</script>
+{% endblock %}

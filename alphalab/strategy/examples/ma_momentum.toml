@@ -1,0 +1,32 @@
+name = "MA动量策略"
+description = "选择收盘价高于20日均线的股票做多，每日调仓"
+
+[universe]
+all_stocks = true
+exclude_st = true
+min_price = 3.0
+
+[signal]
+type = "threshold"
+factor = "close_gt_ma20"
+direction = "long"
+threshold = 0.5
+
+[weight]
+method = "equal"
+
+[rebalance]
+frequency = "daily"
+time = "close"
+
+[risk]
+max_positions = 50
+max_turnover = 0.1
+
+[backtest]
+start_date = "20220101"
+end_date = "20241231"
+initial_cash = 1000000.0
+commission = 0.001
+slippage = 0.001
+benchmark = "000300.SH"

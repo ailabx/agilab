@@ -285,14 +285,16 @@
 <div class="sidebar">
     <div class="brand"><i class="bi bi-graph-up-arrow"></i> AGI实验室</div>
     <div class="nav-section">主菜单</div>
-    <a class="nav-btn {{ 'active' if active_page == 'dashboard' }}" href="/dashboard"><i class="bi bi-speedometer2"></i> 仪表板</a>
-    <a class="nav-btn {{ 'active' if active_page == 'chat' }}" href="/chat"><i class="bi bi-chat-dots"></i> 智能问答</a>
-    <a class="nav-btn {{ 'active' if active_page == 'single-analysis' }}" href="/single-analysis"><i class="bi bi-file-earmark-text"></i> 单股分析</a>
-    <a class="nav-btn {{ 'active' if active_page == 'factor-analysis' }}" href="/factor-analysis"><i class="bi bi-calculator"></i> 单因子分析</a>
-    <a class="nav-btn {{ 'active' if active_page == 'queue' }}" href="/queue"><i class="bi bi-list-task"></i> 任务中心</a>
-    <a class="nav-btn {{ 'active' if active_page == 'settings' }}" href="/settings"><i class="bi bi-gear"></i> 设置</a>
+    <a class="nav-btn {{ 'active' if active_page == 'dashboard' }}" href="/dashboard" target="_self"><i class="bi bi-house-door"></i> 首页</a>
+    <a class="nav-btn {{ 'active' if active_page == 'quant/screen' }}" href="/quant/screen" target="_self"><i class="bi bi-funnel"></i> 指标选股</a>
+    <a class="nav-btn {{ 'active' if active_page == 'quant/etf-screen' }}" href="/quant/etf-screen" target="_self"><i class="bi bi-diagram-3"></i> ETF 筛选</a>
+    <a class="nav-btn {{ 'active' if active_page == 'quant/fund-screen' }}" href="/quant/fund-screen" target="_self"><i class="bi bi-pie-chart"></i> 场外基金</a>
+    <a class="nav-btn {{ 'active' if active_page == 'quant/strategy-backtest' }}" href="/quant/strategy-backtest" target="_self"><i class="bi bi-rocket-takeoff"></i> 内置策略回测</a>
+    <a class="nav-btn {{ 'active' if active_page == 'factor-library' }}" href="/factor-library" target="_self"><i class="bi bi-collection"></i> 因子库</a>
+    <a class="nav-btn {{ 'active' if active_page == 'factor-analysis' }}" href="/factor-analysis" target="_self"><i class="bi bi-lightbulb"></i> 因子挖掘</a>
+    <a class="nav-btn {{ 'active' if active_page == 'chat' }}" href="/chat" target="_self"><i class="bi bi-chat-dots"></i> 智能问答</a>
     <div class="sidebar-bottom">
-        <a class="nav-btn" href="/settings"><i class="bi bi-gear"></i> 设置</a>
+        <a class="nav-btn {{ 'active' if active_page == 'settings' }}" href="/settings" target="_self"><i class="bi bi-gear"></i> 设置</a>
     </div>
 </div>
 

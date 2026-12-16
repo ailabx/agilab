@@ -1,0 +1,52 @@
+# 场外基金 + 场内 ETF 混合趋势轮动（演示混合池能力）
+#
+# 引擎按 data/<symbol>.csv 后缀自动识别：
+#   .OF（场外净值，无 high/low）与 .SH/.SZ（场内日线）可同池回测。
+# 注意：池内含场外基金时不能用 rsrs_right / rsrs_beta（无高低价会报错），
+# 趋势类因子（trend_score2 / ma / roc / cs_zscore）全部可用。
+#
+# 信号（有状态，与 v11 同语义）：
+#   买入（满足其一即可）：roc(close,1) >= -0.05 且 20 日趋势 > 0
+#   卖出（满足任一）：20 日趋势 <= 0 或 close 跌破 MA20
+# 排序：cs_zscore(trend_score2(close,20))，top2 + buffer 1
+
+name = "混合趋势轮动 demo"
+
+[universe]
+symbols = [
+    "110020.OF",  # 易方达沪深300ETF联接-A（场外）
+    "040046.OF",  # 华安纳斯达克100ETF联接-A（场外）
+    "510300.SH",  # 华泰柏瑞沪深300ETF（场内）
+    "159915.SZ",  # 易方达创业板ETF（场内）
+    "513500.SH",  # 博时标普500ETF(QDII)（场内）
+]
+
+[signal]
+buy_rules = [
+    "roc(close,1) >= -0.05",
+    "trend_score2(close,20) > 0",
+]
+buy_at_least_count = 2
+sell_rules = [
+    "trend_score2(close,20) <= 0",
+    "close < ma(close,20)",
+]
+sell_at_least_count = 1
+order_by = "cs_zscore(trend_score2(close,20))"
+topk = 2
+buffer = 1
+
+[weight]
+method = "equal"
+max_weight = 0.5
+
+[rebalance]
+period = "weekly"
+threshold = 0.05
+
+[backtest]
+start_date = "20200101"
+end_date = ""
+capital = 1000000.0
+commission = 0.0001
+benchmark = "510300.SH"

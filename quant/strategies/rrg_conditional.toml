@@ -1,0 +1,115 @@
+# RRG 条件性拥挤轮动（TOML 声明式，引擎：engine.py）
+#
+# 来源思路（2026-11-25 全网调研）：在 RRG 基线（西部证券"扩散+RRG"）之上叠加：
+# 1. 中金《行业轮动 3.0：轮动速度×集中度三象限分域》(2026-11) 的集中度风控——
+#    高集中象限（成交额 Top3 占比 60 日分位 > 0.6）时动量信号失效风险大，
+#    月末清仓等待集中度回落（本地实证：被跳过月的 T20 日频止损在纯持有口径
+#    反而 +2.2%——集中度门控的真实贡献是避免日频止损被高集中月反复打脸）
+# 2. 方正《多维因子驱动的 ETF 轮动》的动量延续性 mom_decay 买门
+#    （IC20=+0.058、7 年中 6 年为正，本地实证）
+#
+# 与已下线的 rrg_industry_rotation.toml（RRG 行业轮动）的差异（其余同构）：
+# - 买门：Q1 象限（rs_ratio>100 & rs_mom>100）→ mom_decay>0 & rs_ratio>100
+# - 离场：跌出 Q1 / 换手拥挤 → T20 趋势消失（仅月末生效，月度持有纪律）
+# - topk 3→2（集中持仓吃动量主升段）
+# - [conc_filter] 月末集中度清仓（中金组件）
+# - 排序：纯 rs_ratio（拥挤惩罚项实测负贡献）
+#
+# 基准参照（2020-01 ~ 2026-11）：
+#   21.08% / 1.21 / -19.5% / 68 笔
+#   （对照：15 只行业 ETF 等权持有 4.02% / 夏普 0.20；沪深300 持有 1.01%）
+#   消融：去 conc_filter → 12.08%/0.57/-39.7%
+#
+# 【前身策略已下线】原 RRG 行业轮动（rrg_industry_rotation.toml）2026-11-27 下线，
+# 全期 4.34%/0.54/-8.55%，无存在价值。三条实证：
+#   1. 拥挤离场规则 ts_zscore(volume,250)>2.5 把平均仓位从 56.6% 压到 35.3%
+#      （rs_mom(40) 每标的每年穿 100 约 17.5 次，月末建仓次日即被日频离场打掉）
+#   2. 择股超额 +0.19%/20日，t=0.27（n=74 个月）→ 与随机选股无差异
+#   3. 4.34% 落在「随机月末选3只+300MA200风控」400 次模拟的第 71 分位
+# 本策略保留 conc_filter（真实贡献是防日频止损被高集中月 whipsaw），与上面的
+# 拥挤"离场"是不同组件，勿混为一谈。
+
+name = "RRG条件拥挤轮动"
+
+[universe]
+symbols = [
+    "512880.SH",  # 证券ETF
+    "512800.SH",  # 银行ETF
+    "512690.SH",  # 酒ETF
+    "515170.SH",  # 食品饮料ETF
+    "512010.SH",  # 医药ETF
+    "512170.SH",  # 医疗ETF
+    "512980.SH",  # 传媒ETF
+    "512480.SH",  # 半导体ETF
+    "515790.SH",  # 光伏ETF
+    "515030.SH",  # 新能源车ETF
+    "512400.SH",  # 有色金属ETF
+    "515220.SH",  # 煤炭ETF
+    "512660.SH",  # 军工ETF
+    "515880.SH",  # 通信ETF
+    "512200.SH",  # 房地产ETF
+]
+
+[signal]
+# 买入资格：动量延续性为正（方正 mom_decay）且相对强度向上（RRG rs_ratio）
+buy_rules = [
+    "cs_zscore(mom_decay(close,250,60)) > 0 and rs_ratio > 100",
+]
+buy_at_least_count = 1
+# 离场：20 日趋势消失（月末生效，月度持有纪律——日频离场实测被高集中月打脸）
+sell_rules = [
+    "trend_score2(close,20) <= 0",
+]
+sell_at_least_count = 1
+order_by = "rs_ratio"
+topk = 2
+buffer = 0
+
+# ⚠️ 无效配置（2026-11-27 核查）：engine.py 完全不读 [rrg] 段。
+# rs_ratio 的实际窗口硬编码在 indicators.calc_rs_ratio(ratio_w=220) 默认参数，
+# rs_mom 的 ratio 也固定用 220 窗（indicators.py:571 调 rs_ratio 不带参数）。
+# 本策略的买门用的是 mom_decay(close,250,60)，根本不用 rs_mom，故 mom_w 更无关。
+# 保留此段仅为记录研报口径（ratio_w=220 恰好等于硬编码默认值，当前无偏差）；
+# 若将来要调窗口，必须改 indicators.py 或让引擎把参数传给 FactorEvaluator。
+[rrg]
+ratio_w = 220
+mom_w = 40
+
+[weight]
+method = "equal"
+max_weight = 0.5
+
+[rebalance]
+period = "monthly"   # 月频调仓（月末换仓）
+daily_exit = false   # 离场仅月末生效（月度持有纪律）
+threshold = 0.05
+
+[valuation]
+mode = "none"        # 估值 boost 实测无增益（月频下排序已由 rs_ratio 主导）
+
+[bench_filter]
+enabled = true
+ma = 200
+
+[conc_filter]
+# 月末集中度风控（中金三象限简化）：成交额 Top3 占比 60 日分位 > 0.6 → 月末清仓
+enabled = true
+topk = 3
+window = 60
+threshold = 0.6
+
+[backtest]
+start_date = "20200101"
+end_date = ""
+capital = 1000000.0
+commission = 0.0001
+benchmark = "510300.SH"
+
+# 调参记录（2026-11-25，引擎真实口径）：
+# v1: Q1+拥挤离场+boost+conc → 6.60% / 0.61（拥挤离场+boost 负贡献）
+# v2: 去拥挤离场+去 boost → 13.45% / 0.94
+# v3: v2 + 排序去拥挤惩罚（纯 rs_ratio）→ 18.07% / 1.19
+# v4: v3 + daily_exit=false → 21.08% / 1.21 / -19.5% / 68 笔 ← 定稿
+# v6: conc threshold 0.7 → 12.08% / -39.7%（集中度门控是核心组件）
+# v7: conc window 120 → 19.15%（60 更优）
+# v8: topk=3 → 12.96% / -13.6%（topk=2 收益/回撤平衡更好）

@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}ETF 筛选 - AGI实验室{% endblock %}
+{% block content %}
+
+<div class="row g-3">
+    <!-- 左侧：筛选条件 -->
+    <div class="col-lg-3">
+        <div class="card mb-3">
+            <div class="card-header">
+                <span><i class="bi bi-funnel"></i> 筛选条件</span>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label small text-muted">类别</label>
+                    <select class="form-select" id="category-select">
+                        <option value="">全部</option>
+                    </select>
+                    <div class="text-muted small mt-1" id="category-hint"></div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small text-muted">排序指标（倒序）</label>
+                    <select class="form-select" id="sort-select">
+                        <option value="roc_5">ROC(5日)</option>
+                        <option value="roc_20" selected>ROC(20日)</option>
+                        <option value="ret_120d">近半年收益</option>
+                        <option value="ret_250d">近一年收益</option>
+                        <option value="volume">成交量</option>
+                        <option value="amount">成交额</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small text-muted">显示条数</label>
+                    <select class="form-select" id="limit-select">
+                        <option value="20">20 条</option>
+                        <option value="50" selected>50 条</option>
+                        <option value="100">100 条</option>
+                        <option value="200">200 条</option>
+                    </select>
+                </div>
+                <div class="d-grid">
+                    <button class="btn btn-primary" id="screen-btn" onclick="runEtfScreen()">
+                        <span class="btn-text"><i class="bi bi-search"></i> 开始筛选</span>
+                        <span class="btn-spinner spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-body text-muted small">
+                <i class="bi bi-info-circle"></i>
+                收益按复权价计算（close × factor），覆盖分红与份额折算；
+                历史不足对应窗口的标的相关列为空。
+                <div class="mt-1" id="data-date"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧：结果表格 -->
+    <div class="col-lg-9">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-table"></i> ETF 筛选结果</span>
+                <span class="text-muted small" id="result-count">共 0 条</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover table-sm mb-0" id="result-table">
+                        <thead class="table-light">
+                            <tr id="result-head">
+                                <th>代码</th>
+                                <th>名称</th>
+                                <th>类别</th>
+                                <th>类型</th>
+                                <th>收盘价</th>
+                                <th>ROC(5日)</th>
+                                <th>ROC(20日)</th>
+                                <th>近半年</th>
+                                <th>近一年</th>
+                                <th>成交额(万)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="result-body">
+                            <tr><td colspan="10" class="text-center text-muted py-4">点击"开始筛选"查看结果</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function pctClass(v) {
+    // 红涨绿跌（中文市场惯例），空值灰色
+    if (v === "" || v === null || v === undefined) return "text-muted";
+    const n = Number(v);
+    if (isNaN(n) || n === 0) return "text-muted";
+    return n > 0 ? "text-danger" : "text-success";
+}
+function fmtPct(v) {
+    if (v === "" || v === null || v === undefined) return "-";
+    const n = Number(v);
+    if (isNaN(n)) return "-";
+    return (n * 100).toFixed(2) + "%";
+}
+function fmtNum(v, digits) {
+    if (v === "" || v === null || v === undefined) return "-";
+    const n = Number(v);
+    if (isNaN(n)) return "-";
+    return n.toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: digits });
+}
+
+async function loadCategories() {
+    try {
+        const res = await fetch("/api/etf-screen/categories");
+        const json = await res.json();
+        const sel = document.getElementById("category-select");
+        (json.categories || []).forEach(c => {
+            const opt = document.createElement("option");
+            opt.value = c.code;
+            opt.textContent = `${c.name} (${c.count})`;
+            sel.appendChild(opt);
+        });
+    } catch (e) {
+        console.error("加载类别失败", e);
+    }
+}
+
+async function runEtfScreen() {
+    const btn = document.getElementById("screen-btn");
+    btn.disabled = true;
+    btn.querySelector(".btn-text").classList.add("d-none");
+    btn.querySelector(".btn-spinner").classList.remove("d-none");
+    try {
+        const body = {
+            category: document.getElementById("category-select").value || null,
+            sort_by: document.getElementById("sort-select").value,
+            limit: parseInt(document.getElementById("limit-select").value, 10),
+        };
+        const res = await fetch("/api/etf-screen", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        const json = await res.json();
+        if (json.error) {
+            alert("筛选失败: " + json.error);
+            return;
+        }
+        renderResult(json);
+    } catch (e) {
+        alert("请求失败: " + e);
+    } finally {
+        btn.disabled = false;
+        btn.querySelector(".btn-text").classList.remove("d-none");
+        btn.querySelector(".btn-spinner").classList.add("d-none");
+    }
+}
+
+function renderResult(json) {
+    document.getElementById("result-count").textContent = `共 ${json.total} 条`;
+    document.getElementById("data-date").textContent = json.trade_date ? `数据截面: ${json.trade_date}` : "";
+    const tbody = document.getElementById("result-body");
+    tbody.innerHTML = "";
+    if (!json.data || !json.data.length) {
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">无数据</td></tr>';
+        return;
+    }
+    json.data.forEach(row => {
+        const tr = document.createElement("tr");
+        tr.style.cursor = "pointer";
+        tr.onclick = () => { window.location.href = `/quant/etf/${row.symbol}`; };
+        tr.innerHTML = `
+            <td class="font-monospace"><a href="/quant/etf/${row.symbol}" onclick="event.stopPropagation()">${row.symbol}</a></td>
+            <td>${row.name || "-"}</td>
+            <td><span class="badge bg-secondary bg-opacity-25 text-dark">${row.category || "-"}</span></td>
+            <td class="text-muted small">${row.fund_type || "-"}</td>
+            <td>${fmtNum(row.close, 3)}</td>
+            <td class="${pctClass(row.roc_5)}">${fmtPct(row.roc_5)}</td>
+            <td class="${pctClass(row.roc_20)}">${fmtPct(row.roc_20)}</td>
+            <td class="${pctClass(row.ret_120d)}">${fmtPct(row.ret_120d)}</td>
+            <td class="${pctClass(row.ret_250d)}">${fmtPct(row.ret_250d)}</td>
+            <td class="text-muted">${fmtNum(row.amount / 10000, 0)}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// 初始化：加载类别 + 默认查询
+loadCategories().then(() => runEtfScreen());
+</script>
+{% endblock %}

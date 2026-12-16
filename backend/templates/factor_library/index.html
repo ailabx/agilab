@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block title %}因子库 - AGI实验室{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-collection"></i> 因子库</h2>
+    <div>
+        <button class="btn btn-outline-primary me-2" id="btnSyncPreset"><i class="bi bi-cloud-arrow-down"></i> 同步预置因子</button>
+        <button class="btn btn-outline-dark me-2" data-bs-toggle="modal" data-bs-target="#mineModal"><i class="bi bi-stars"></i> 因子挖掘</button>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createModal"><i class="bi bi-plus-lg"></i> 新增因子</button>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div class="row g-2 align-items-center w-100">
+            <div class="col-auto">
+                <select class="form-select form-select-sm" id="filterCategory">
+                    <option value="">全部分类</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <select class="form-select form-select-sm" id="filterSource">
+                    <option value="">全部来源</option>
+                    <option value="preset">预置</option>
+                    <option value="user">用户</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="filterActive" checked>
+                    <label class="form-check-label" for="filterActive">仅启用</label>
+                </div>
+            </div>
+            <div class="col-md-4 ms-auto">
+                <input type="text" class="form-control form-control-sm" id="searchInput" placeholder="搜索名称/代码">
+            </div>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0" id="factorTable">
+            <thead>
+                <tr>
+                    <th>代码</th>
+                    <th>显示名</th>
+                    <th>分类</th>
+                    <th>来源</th>
+                    <th>状态</th>
+                    <th>公式</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Mine Modal -->
+<div class="modal fade" id="mineModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">因子挖掘</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+            <label class="form-label">挖掘意图</label>
+            <textarea class="form-control" id="minePrompt" rows="3" placeholder="例如：挖掘与反转相关的因子"></textarea>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">生成数量</label>
+            <input type="number" class="form-control" id="mineCount" value="5" min="1" max="10">
+        </div>
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="mineAutoSave">
+            <label class="form-check-label" for="mineAutoSave">自动保存到因子库</label>
+        </div>
+        <div id="mineResults" class="mt-3"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="btnMine">开始挖掘</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Create Modal -->
+<div class="modal fade" id="createModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">新增因子</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">因子代码 (英文/拼音)</label>
+            <input class="form-control" id="c_name" placeholder="例如 ma_20">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">显示名称</label>
+            <input class="form-control" id="c_display_name" placeholder="例如 20日均线">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">分类</label>
+            <input class="form-control" id="c_category" value="技术">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">子分类</label>
+            <input class="form-control" id="c_sub_category">
+          </div>
+          <div class="col-12">
+            <label class="form-label">公式类型</label>
+            <select class="form-select" id="c_formula_type">
+              <option value="expression" selected>expression</option>
+              <option value="python">python</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label">公式</label>
+            <textarea class="form-control font-monospace" id="c_formula" rows="3" placeholder="ts_mean(close, 20)"></textarea>
+          </div>
+          <div class="col-12">
+            <label class="form-label">描述</label>
+            <textarea class="form-control" id="c_description" rows="2"></textarea>
+          </div>
+        </div>
+        <div class="mt-3" id="validateMsg"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-outline-info" id="btnValidate">验证公式</button>
+        <button type="button" class="btn btn-primary" id="btnSave">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const apiBase = '/api/factors';
+let currentFactors = [];
+
+async function loadCategories() {
+    const res = await fetch(`${apiBase}/categories`);
+    const data = await res.json();
+    const sel = document.getElementById('filterCategory');
+    data.categories.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c; opt.textContent = c;
+        sel.appendChild(opt);
+    });
+}
+
+async function loadFactors() {
+    const category = document.getElementById('filterCategory').value;
+    const source = document.getElementById('filterSource').value;
+    const activeOnly = document.getElementById('filterActive').checked;
+    const search = document.getElementById('searchInput').value;
+    const params = new URLSearchParams();
+    if (category) params.append('category', category);
+    if (source) params.append('source', source);
+    if (activeOnly) params.append('active_only', 'true');
+    if (search) params.append('search', search);
+    const res = await fetch(`${apiBase}/?${params.toString()}`);
+    const data = await res.json();
+    currentFactors = data.data || [];
+    renderTable(currentFactors);
+}
+
+function renderTable(factors) {
+    const tbody = document.querySelector('#factorTable tbody');
+    tbody.innerHTML = factors.map(f => `
+        <tr>
+            <td class="font-monospace">${f.name}</td>
+            <td>${f.display_name}</td>
+            <td><span class="badge bg-light text-dark border">${f.category}</span></td>
+            <td>${f.source === 'preset' ? '<span class="badge bg-secondary">预置</span>' : '<span class="badge bg-info">用户</span>'}</td>
+            <td>${f.is_active ? '<span class="badge bg-success">启用</span>' : '<span class="badge bg-warning text-dark">禁用</span>'}</td>
+            <td><code class="text-muted">${f.formula}</code></td>
+            <td>
+                <button class="btn btn-sm btn-outline-primary me-1" onclick="computeFactor('${f.name}')">计算</button>
+                <a href="/factor-library/${f.name}" class="btn btn-sm btn-outline-secondary me-1">详情</a>
+                ${f.source === 'user' ? `<button class="btn btn-sm btn-outline-danger" onclick="deleteFactor('${f.name}')">删除</button>` : ''}
+            </td>
+        </tr>
+    `).join('');
+}
+
+document.getElementById('filterCategory').addEventListener('change', loadFactors);
+document.getElementById('filterSource').addEventListener('change', loadFactors);
+document.getElementById('filterActive').addEventListener('change', loadFactors);
+document.getElementById('searchInput').addEventListener('input', debounce(loadFactors, 300));
+
+document.getElementById('btnSyncPreset').addEventListener('click', async () => {
+    const res = await fetch('/api/factors/sync-presets', { method: 'POST' });
+    const data = await res.json();
+    alert(`已同步 ${data.count} 个预置因子`);
+    loadFactors();
+});
+
+let validateResult = null;
+document.getElementById('btnValidate').addEventListener('click', async () => {
+    const formula = document.getElementById('c_formula').value;
+    const res = await fetch('/api/factors/validate-formula', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ formula })
+    });
+    const data = await res.json();
+    validateResult = data;
+    const cls = data.valid ? 'text-success' : 'text-danger';
+    document.getElementById('validateMsg').innerHTML = `<div class="${cls}">${data.valid ? '验证通过' : '验证失败'}: ${data.message}</div>`;
+});
+
+document.getElementById('btnSave').addEventListener('click', async () => {
+    const payload = {
+        name: document.getElementById('c_name').value.trim(),
+        display_name: document.getElementById('c_display_name').value.trim(),
+        formula_type: document.getElementById('c_formula_type').value,
+        formula: document.getElementById('c_formula').value.trim(),
+        category: document.getElementById('c_category').value.trim(),
+        sub_category: document.getElementById('c_sub_category').value.trim(),
+        description: document.getElementById('c_description').value.trim(),
+    };
+    const res = await fetch(apiBase + '/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok) {
+        bootstrap.Modal.getInstance(document.getElementById('createModal')).hide();
+        loadFactors();
+    } else {
+        alert(data.detail || '保存失败');
+    }
+});
+
+async function computeFactor(name) {
+    const year = new Date().getFullYear();
+    const res = await fetch(`${apiBase}/${name}/compute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, force: false })
+    });
+    const data = await res.json();
+    alert(JSON.stringify(data));
+    loadFactors();
+}
+
+async function deleteFactor(name) {
+    if (!confirm(`确定删除因子 ${name} 吗？`)) return;
+    const res = await fetch(`${apiBase}/${name}`, { method: 'DELETE' });
+    if (res.ok) loadFactors();
+    else alert('删除失败');
+}
+
+document.getElementById('btnMine').addEventListener('click', async () => {
+    const btn = document.getElementById('btnMine');
+    btn.disabled = true;
+    btn.textContent = '挖掘中...';
+    const res = await fetch('/api/factors/mine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            prompt: document.getElementById('minePrompt').value,
+            count: parseInt(document.getElementById('mineCount').value, 10),
+            auto_save: document.getElementById('mineAutoSave').checked
+        })
+    });
+    const data = await res.json();
+    btn.disabled = false;
+    btn.textContent = '开始挖掘';
+    const container = document.getElementById('mineResults');
+    if (!res.ok) {
+        container.innerHTML = `<div class="alert alert-danger">${data.detail || '挖掘失败'}</div>`;
+        return;
+    }
+    container.innerHTML = `<h6>候选因子</h6>` + data.candidates.map(c => `
+        <div class="card mb-2">
+            <div class="card-body py-2">
+                <div class="d-flex justify-content-between">
+                    <strong>${c.name}</strong>
+                    <span class="badge bg-light text-dark border">${c.category || '未分类'}</span>
+                </div>
+                <code class="small text-muted">${c.formula}</code>
+                <p class="small text-muted mb-0">${c.description || ''}</p>
+                ${c.saved !== undefined ? `<span class="badge ${c.saved ? 'bg-success' : 'bg-danger'}">${c.saved ? '已保存' : '保存失败'}</span>` : ''}
+            </div>
+        </div>
+    `).join('');
+    if (data.candidates.some(c => c.saved)) loadFactors();
+});
+
+function debounce(fn, wait) {
+    let t;
+    return function(...args) {
+        clearTimeout(t);
+        t = setTimeout(() => fn.apply(this, args), wait);
+    };
+}
+
+loadCategories();
+loadFactors();
+</script>
+{% endblock %}

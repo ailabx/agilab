@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% block title %}{{ symbol }} - ETF 详情{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="m-0" id="symbol-title">{{ symbol }}</h2>
+        <div class="text-muted mt-1">
+            <span id="etf-name">-</span> · <span id="etf-fund-type">-</span> ·
+            数据起始 <span id="etf-first-date">-</span>
+        </div>
+    </div>
+    <a href="/quant/etf-screen" class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-left"></i> 返回筛选</a>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #dbeafe, #bfdbfe); color: #1e40af;"><i class="bi bi-currency-yen"></i></div>
+            <div class="num" id="latest-close">-</div>
+            <div class="label">最新收盘价</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #dcfce7, #bbf7d0); color: #166534;"><i class="bi bi-calendar"></i></div>
+            <div class="num" id="latest-date">-</div>
+            <div class="label">最新日期</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #fef3c7, #fde68a); color: #92400e;"><i class="bi bi-graph-up"></i></div>
+            <div class="num" id="day-pct">-</div>
+            <div class="label">日涨跌幅</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="icon" style="background: linear-gradient(135deg, #fce7f3, #fbcfe8); color: #9d174d;"><i class="bi bi-scales"></i></div>
+            <div class="num" id="latest-factor">-</div>
+            <div class="label">复权因子</div>
+        </div>
+    </div>
+</div>
+
+<!-- 区间收益 -->
+<div class="row g-4 mb-4">
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-roc-5">-</div>
+            <div class="label">ROC(5日)</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-roc-20">-</div>
+            <div class="label">ROC(20日)</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-120d">-</div>
+            <div class="label">近半年收益</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-lg-3">
+        <div class="stat-card">
+            <div class="num" id="ret-250d">-</div>
+            <div class="label">近一年收益</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-line"></i> 收盘价走势（复权口径）</span>
+        <div class="d-flex gap-2 align-items-center">
+            <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn btn-outline-primary" id="adj-qfq" onclick="setAdjusted('qfq')">前复权</button>
+                <button type="button" class="btn btn-outline-primary" id="adj-hfq" onclick="setAdjusted('hfq')">后复权</button>
+                <button type="button" class="btn btn-outline-primary active" id="adj-raw" onclick="setAdjusted('raw')">不复权</button>
+            </div>
+            <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn btn-outline-primary" id="range-1m" onclick="setRange(22, '1m')">近1月</button>
+                <button type="button" class="btn btn-outline-primary" id="range-6m" onclick="setRange(120, '6m')">近6月</button>
+                <button type="button" class="btn btn-outline-primary active" id="range-1y" onclick="setRange(250, '1y')">近1年</button>
+                <button type="button" class="btn btn-outline-primary" id="range-all" onclick="setRange(null, 'all')">全部</button>
+            </div>
+        </div>
+    </div>
+    <div class="card-body"><canvas id="priceChart" height="120"></canvas></div>
+</div>
+
+<div class="card">
+    <div class="card-header"><i class="bi bi-bar-chart"></i> 成交量</div>
+    <div class="card-body"><canvas id="volumeChart" height="80"></canvas></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const symbol = "{{ symbol }}";
+let allData = null;
+let priceChart = null;
+let volumeChart = null;
+let currentDays = 250;
+let currentAdjusted = 'raw';
+
+function formatPct(v) {
+    if (v === null || v === undefined) return '-';
+    const sign = v > 0 ? '+' : '';
+    return `${sign}${(v * 100).toFixed(2)}%`;
+}
+function pctClass(v) {
+    if (v === null || v === undefined || v === 0) return 'num text-muted';
+    return v > 0 ? 'num text-danger' : 'num text-success';
+}
+
+function sliceData(days) {
+    if (!allData) return null;
+    const dates = allData.dates;
+    const closes = allData.closes;
+    const volumes = allData.volumes;
+    if (!days || days >= dates.length) {
+        return { dates, closes, volumes };
+    }
+    return {
+        dates: dates.slice(-days),
+        closes: closes.slice(-days),
+        volumes: volumes.slice(-days)
+    };
+}
+
+function setRange(days, label) {
+    currentDays = days;
+    document.querySelectorAll('[id^="range-"]').forEach(btn => btn.classList.remove('active'));
+    document.getElementById(`range-${label}`).classList.add('active');
+    renderCharts();
+}
+
+function setAdjusted(adjusted) {
+    currentAdjusted = adjusted;
+    document.querySelectorAll('[id^="adj-"]').forEach(btn => btn.classList.remove('active'));
+    document.getElementById(`adj-${adjusted}`).classList.add('active');
+    loadDetail();
+}
+
+function renderCharts() {
+    const data = sliceData(currentDays);
+    if (!data) return;
+    if (priceChart) {
+        priceChart.data.labels = data.dates;
+        priceChart.data.datasets[0].data = data.closes;
+        priceChart.update();
+    }
+    if (volumeChart) {
+        volumeChart.data.labels = data.dates;
+        volumeChart.data.datasets[0].data = data.volumes;
+        volumeChart.update();
+    }
+}
+
+async function loadDetail() {
+    const res = await fetch(`/api/etf/${symbol}?adjusted=${currentAdjusted}`);
+    const data = await res.json();
+
+    if (data.error) {
+        document.querySelector('.main').innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    allData = data;
+
+    document.getElementById('symbol-title').textContent = data.symbol;
+    document.getElementById('etf-name').textContent = data.name || '-';
+    document.getElementById('etf-fund-type').textContent = data.fund_type || '-';
+    document.getElementById('etf-first-date').textContent = data.first_date || '-';
+    document.getElementById('latest-close').textContent = data.latest_close !== null ? Number(data.latest_close).toFixed(3) : '-';
+    document.getElementById('latest-date').textContent = data.latest_date || '-';
+    document.getElementById('latest-factor').textContent = data.latest_factor !== null ? data.latest_factor : '-';
+
+    const dayEl = document.getElementById('day-pct');
+    dayEl.textContent = data.day_pct !== null ? formatPct(data.day_pct) : '-';
+    dayEl.className = pctClass(data.day_pct);
+
+    const rets = data.rets || {};
+    const retMap = [
+        ['ret-roc-5', rets.roc_5], ['ret-roc-20', rets.roc_20],
+        ['ret-120d', rets.ret_120d], ['ret-250d', rets.ret_250d],
+    ];
+    retMap.forEach(([id, v]) => {
+        const el = document.getElementById(id);
+        el.textContent = v !== null && v !== undefined ? formatPct(v) : '-';
+        el.className = pctClass(v);
+    });
+
+    const chartData = sliceData(currentDays);
+    const labels = chartData.dates;
+
+    if (priceChart) priceChart.destroy();
+    if (volumeChart) volumeChart.destroy();
+
+    priceChart = new Chart(document.getElementById('priceChart'), {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: '收盘价',
+                data: chartData.closes,
+                borderColor: '#0d9488',
+                backgroundColor: 'rgba(13, 148, 136, 0.1)',
+                fill: true,
+                pointRadius: 0,
+                tension: 0.2
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                title: { display: false },
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        title: ctx => ctx[0].label,
+                        label: ctx => '收盘价: ' + ctx.parsed.y.toFixed(3)
+                    }
+                }
+            },
+            scales: {
+                x: { ticks: { maxTicksLimit: 8 } },
+                y: {}
+            }
+        }
+    });
+
+    volumeChart = new Chart(document.getElementById('volumeChart'), {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: '成交量',
+                data: chartData.volumes,
+                backgroundColor: 'rgba(13, 148, 136, 0.6)'
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                title: { display: false },
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        title: ctx => ctx[0].label,
+                        label: ctx => '成交量: ' + ctx.parsed.y.toLocaleString()
+                    }
+                }
+            },
+            scales: { x: { ticks: { maxTicksLimit: 8 } }, y: {} }
+        }
+    });
+}
+
+loadDetail();
+</script>
+{% endblock %}

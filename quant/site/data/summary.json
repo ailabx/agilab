@@ -1,0 +1,374 @@
+{
+  "generated_at": "2026-12-16 14:50",
+  "as_of": "2026-12-15",
+  "update_status": {
+    "ok": true,
+    "started_at": "2026-12-16 11:03:29",
+    "finished_at": "2026-12-16 11:03:46",
+    "today": "20261216",
+    "steps": {
+      "etf_daily": {
+        "symbols": 26,
+        "new_rows": 0,
+        "failed": []
+      },
+      "fund_nav": {
+        "symbols": 10,
+        "new_rows": 0,
+        "failed": []
+      },
+      "share": {
+        "symbols": 16,
+        "new_rows": 16,
+        "failed": []
+      }
+    }
+  },
+  "strategies": [
+    {
+      "slug": "v11_plus",
+      "name": "ETF趋势轮动RSRS v11_plus",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "daily调仓 | daily_exit=False | daily_entry=False",
+      "annual_return": 0.320875,
+      "annual_vol": 0.143517,
+      "sharpe": 2.2358,
+      "max_drawdown": -0.091696,
+      "total_return": 5.42189,
+      "n_rebalance": 1352,
+      "yearly": {
+        "2020": 0.2685,
+        "2021": 0.1751,
+        "2022": 0.3373,
+        "2023": 0.3925,
+        "2024": 0.3848,
+        "2025": 0.3346,
+        "2026": 0.2518
+      },
+      "positions": [
+        {
+          "symbol": "511090.SH",
+          "name": "鹏扬中债-30年期国债ETF",
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "slug": "etf_rotation_v11",
+      "name": "ETF趋势轮动RSRS v11",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "daily调仓 | daily_exit=False | daily_entry=False",
+      "annual_return": 0.31116,
+      "annual_vol": 0.137359,
+      "sharpe": 2.2653,
+      "max_drawdown": -0.096664,
+      "total_return": 5.11279,
+      "n_rebalance": 1154,
+      "yearly": {
+        "2020": 0.3067,
+        "2021": 0.2193,
+        "2022": 0.2911,
+        "2023": 0.4157,
+        "2024": 0.2386,
+        "2025": 0.3323,
+        "2026": 0.272
+      },
+      "positions": [
+        {
+          "symbol": "511090.SH",
+          "name": "鹏扬中债-30年期国债ETF",
+          "weight": 0.2502
+        },
+        {
+          "symbol": "515880.SH",
+          "name": "国泰中证全指通信ETF",
+          "weight": 0.2336
+        }
+      ]
+    },
+    {
+      "slug": "flow_cta_rotation",
+      "name": "申赎资金流CTA轮动",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "monthly调仓 | daily_exit=True | daily_entry=True",
+      "annual_return": 0.209212,
+      "annual_vol": 0.194565,
+      "sharpe": 1.0753,
+      "max_drawdown": -0.215182,
+      "total_return": 2.558985,
+      "n_rebalance": 540,
+      "yearly": {
+        "2020": 0.1023,
+        "2021": 0.1589,
+        "2022": -0.0763,
+        "2023": 0.169,
+        "2024": 0.0306,
+        "2025": 0.7029,
+        "2026": 0.4701
+      },
+      "positions": []
+    },
+    {
+      "slug": "rrg_conditional",
+      "name": "RRG条件拥挤轮动",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "monthly调仓 | daily_exit=False | daily_entry=False",
+      "annual_return": 0.208745,
+      "annual_vol": 0.17288,
+      "sharpe": 1.2075,
+      "max_drawdown": -0.195331,
+      "total_return": 2.549805,
+      "n_rebalance": 68,
+      "yearly": {
+        "2020": 0.2163,
+        "2021": 0.1704,
+        "2022": 0.0,
+        "2023": 0.071,
+        "2024": 0.0486,
+        "2025": 0.609,
+        "2026": 0.3799
+      },
+      "positions": []
+    },
+    {
+      "slug": "mixed_rotation_demo",
+      "name": "混合趋势轮动 demo",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "weekly调仓 | daily_exit=False | daily_entry=False",
+      "annual_return": 0.115537,
+      "annual_vol": 0.170275,
+      "sharpe": 0.6785,
+      "max_drawdown": -0.226573,
+      "total_return": 1.080916,
+      "n_rebalance": 269,
+      "yearly": {
+        "2020": 0.1316,
+        "2021": 0.1098,
+        "2022": 0.0494,
+        "2023": 0.1611,
+        "2024": 0.0916,
+        "2025": 0.2158,
+        "2026": 0.0247
+      },
+      "positions": [
+        {
+          "symbol": "513500.SH",
+          "name": "博时标普500ETF(QDII)",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "slug": "aggressive",
+      "name": "进取档",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "恒定权重 | quarterly再平衡",
+      "annual_return": 0.096098,
+      "annual_vol": 0.089545,
+      "sharpe": 1.0732,
+      "max_drawdown": -0.110756,
+      "total_return": 0.849631,
+      "n_rebalance": 27,
+      "yearly": {
+        "2020": 0.2399,
+        "2021": 0.1299,
+        "2022": -0.0491,
+        "2023": 0.081,
+        "2024": 0.1469,
+        "2025": 0.134,
+        "2026": -0.0124
+      },
+      "positions": [
+        {
+          "symbol": "016128.OF",
+          "name": "景顺长城中证红利低波动100ETF联接-A",
+          "weight": 0.25
+        },
+        {
+          "symbol": "110017.OF",
+          "name": "易方达增强回报债券-A",
+          "weight": 0.16
+        },
+        {
+          "symbol": "000191.OF",
+          "name": "富国信用债债券-A/B",
+          "weight": 0.14
+        },
+        {
+          "symbol": "014661.OF",
+          "name": "天弘上海金ETF联接-A",
+          "weight": 0.1
+        },
+        {
+          "symbol": "110020.OF",
+          "name": "易方达沪深300ETF联接-A",
+          "weight": 0.1
+        },
+        {
+          "symbol": "040046.OF",
+          "name": "华安纳斯达克100ETF联接-A-CNY",
+          "weight": 0.07
+        },
+        {
+          "symbol": "110026.OF",
+          "name": "易方达创业板ETF联接-A",
+          "weight": 0.07
+        },
+        {
+          "symbol": "050025.OF",
+          "name": "博时标普500ETF联接-A-CNY",
+          "weight": 0.06
+        },
+        {
+          "symbol": "007844.OF",
+          "name": "华宝标普油气上游股票指数-C-CNY",
+          "weight": 0.05
+        }
+      ]
+    },
+    {
+      "slug": "balanced",
+      "name": "平衡档",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "恒定权重 | quarterly再平衡",
+      "annual_return": 0.08992,
+      "annual_vol": 0.07339,
+      "sharpe": 1.2252,
+      "max_drawdown": -0.078859,
+      "total_return": 0.780877,
+      "n_rebalance": 27,
+      "yearly": {
+        "2020": 0.2041,
+        "2021": 0.1157,
+        "2022": -0.0204,
+        "2023": 0.073,
+        "2024": 0.134,
+        "2025": 0.1154,
+        "2026": -0.0029
+      },
+      "positions": [
+        {
+          "symbol": "016128.OF",
+          "name": "景顺长城中证红利低波动100ETF联接-A",
+          "weight": 0.24
+        },
+        {
+          "symbol": "110017.OF",
+          "name": "易方达增强回报债券-A",
+          "weight": 0.21
+        },
+        {
+          "symbol": "000191.OF",
+          "name": "富国信用债债券-A/B",
+          "weight": 0.19
+        },
+        {
+          "symbol": "014661.OF",
+          "name": "天弘上海金ETF联接-A",
+          "weight": 0.1
+        },
+        {
+          "symbol": "110020.OF",
+          "name": "易方达沪深300ETF联接-A",
+          "weight": 0.08
+        },
+        {
+          "symbol": "007844.OF",
+          "name": "华宝标普油气上游股票指数-C-CNY",
+          "weight": 0.05
+        },
+        {
+          "symbol": "040046.OF",
+          "name": "华安纳斯达克100ETF联接-A-CNY",
+          "weight": 0.05
+        },
+        {
+          "symbol": "110026.OF",
+          "name": "易方达创业板ETF联接-A",
+          "weight": 0.05
+        },
+        {
+          "symbol": "050025.OF",
+          "name": "博时标普500ETF联接-A-CNY",
+          "weight": 0.03
+        }
+      ]
+    },
+    {
+      "slug": "conservative",
+      "name": "稳健档",
+      "start": "2020-01-02",
+      "end": "2026-12-15",
+      "freq_note": "恒定权重 | quarterly再平衡",
+      "annual_return": 0.077129,
+      "annual_vol": 0.050981,
+      "sharpe": 1.5129,
+      "max_drawdown": -0.049811,
+      "total_return": 0.645396,
+      "n_rebalance": 27,
+      "yearly": {
+        "2020": 0.1475,
+        "2021": 0.0972,
+        "2022": 0.009,
+        "2023": 0.0586,
+        "2024": 0.1128,
+        "2025": 0.0941,
+        "2026": 0.0048
+      },
+      "positions": [
+        {
+          "symbol": "110017.OF",
+          "name": "易方达增强回报债券-A",
+          "weight": 0.32
+        },
+        {
+          "symbol": "000191.OF",
+          "name": "富国信用债债券-A/B",
+          "weight": 0.28
+        },
+        {
+          "symbol": "016128.OF",
+          "name": "景顺长城中证红利低波动100ETF联接-A",
+          "weight": 0.13
+        },
+        {
+          "symbol": "014661.OF",
+          "name": "天弘上海金ETF联接-A",
+          "weight": 0.1
+        },
+        {
+          "symbol": "110020.OF",
+          "name": "易方达沪深300ETF联接-A",
+          "weight": 0.06
+        },
+        {
+          "symbol": "007844.OF",
+          "name": "华宝标普油气上游股票指数-C-CNY",
+          "weight": 0.05
+        },
+        {
+          "symbol": "040046.OF",
+          "name": "华安纳斯达克100ETF联接-A-CNY",
+          "weight": 0.02
+        },
+        {
+          "symbol": "050025.OF",
+          "name": "博时标普500ETF联接-A-CNY",
+          "weight": 0.02
+        },
+        {
+          "symbol": "110026.OF",
+          "name": "易方达创业板ETF联接-A",
+          "weight": 0.02
+        }
+      ]
+    }
+  ]
+}

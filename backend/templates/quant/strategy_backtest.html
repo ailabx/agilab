@@ -1,0 +1,389 @@
+{% extends "base.html" %}
+{% block title %}内置策略回测 - AGI实验室{% endblock %}
+{% block content %}
+
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-rocket-takeoff"></i> 内置策略回测</span>
+        <span class="text-muted small" id="bt-status"></span>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <!-- 左：策略选择与控制 -->
+            <div class="col-lg-3">
+                <div class="mb-2">
+                    <label class="form-label small text-muted">策略</label>
+                    <select class="form-select" id="strategy-select"></select>
+                </div>
+                <div class="text-muted small mb-2" id="strategy-desc" style="min-height: 40px;"></div>
+                <div class="d-grid">
+                    <button class="btn btn-primary" id="bt-run-btn" onclick="runBacktest()">
+                        <span class="btn-text"><i class="bi bi-play-fill"></i> 回测</span>
+                        <span class="btn-spinner spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+                    </button>
+                </div>
+                <div class="form-check form-check-inline mt-2 small">
+                    <input class="form-check-input" type="checkbox" id="bt-force">
+                    <label class="form-check-label text-muted" for="bt-force">强制重跑（忽略缓存）</label>
+                </div>
+                <!-- 指标卡 -->
+                <div id="bt-metrics" class="mt-3" style="display:none;">
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <div class="border rounded p-2 text-center">
+                                <div class="text-muted small">年化收益</div>
+                                <div class="fs-5 fw-bold" id="m-annual">-</div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="border rounded p-2 text-center">
+                                <div class="text-muted small">最大回撤</div>
+                                <div class="fs-5 fw-bold" id="m-mdd">-</div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="border rounded p-2 text-center">
+                                <div class="text-muted small">夏普比率</div>
+                                <div class="fs-5 fw-bold" id="m-sharpe">-</div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="border rounded p-2 text-center">
+                                <div class="text-muted small">总收益</div>
+                                <div class="fs-5 fw-bold" id="m-total">-</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-muted small mt-2" id="m-extra"></div>
+                </div>
+            </div>
+
+            <!-- 右：图表与持仓 -->
+            <div class="col-lg-9">
+                <ul class="nav nav-tabs" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-curve" type="button">
+                            <i class="bi bi-graph-up"></i> 净值 / 回撤
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-position" type="button">
+                            <i class="bi bi-pie-chart"></i> 当前持仓
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-trades" type="button">
+                            <i class="bi bi-list-check"></i> 历史调仓
+                        </button>
+                    </li>
+                </ul>
+                <div class="tab-content border border-top-0 rounded-bottom p-3">
+                    <div class="tab-pane fade show active" id="tab-curve">
+                        <div class="mb-3 small text-muted" id="curve-hint">策略净值 vs 基准（归一化）</div>
+                        <div style="height: 260px;"><canvas id="equityChart"></canvas></div>
+                        <div class="mt-3 small text-muted">回撤曲线</div>
+                        <div style="height: 120px;"><canvas id="drawdownChart"></canvas></div>
+                    </div>
+                    <div class="tab-pane fade" id="tab-position">
+                        <div class="table-responsive">
+                            <table class="table table-hover table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr><th>代码</th><th>名称</th><th>仓位</th><th class="w-50">占比</th></tr>
+                                </thead>
+                                <tbody id="position-body">
+                                    <tr><td colspan="4" class="text-center text-muted py-4">先运行回测</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="text-muted small mt-2" id="position-note"></div>
+                    </div>
+                    <div class="tab-pane fade" id="tab-trades">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-muted small" id="trade-count">-</span>
+                            <input class="form-control form-control-sm w-auto" id="trade-filter"
+                                   placeholder="输入代码过滤" oninput="renderTrades()">
+                        </div>
+                        <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                            <table class="table table-hover table-sm mb-0">
+                                <thead class="table-light sticky-top">
+                                    <tr><th>日期</th><th>代码</th><th>名称</th><th>操作</th><th>仓位变化</th><th>手续费</th></tr>
+                                </thead>
+                                <tbody id="trade-body">
+                                    <tr><td colspan="6" class="text-center text-muted py-4">先运行回测</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+function pctClass(v) {
+    // 红涨绿跌（中文市场惯例），空值灰色
+    if (v === "" || v === null || v === undefined) return "text-muted";
+    const n = Number(v);
+    if (isNaN(n) || n === 0) return "text-muted";
+    return n > 0 ? "text-danger" : "text-success";
+}
+function fmtPct(v) {
+    if (v === "" || v === null || v === undefined) return "-";
+    const n = Number(v);
+    if (isNaN(n)) return "-";
+    return (n * 100).toFixed(2) + "%";
+}
+function fmtNum(v, digits) {
+    if (v === "" || v === null || v === undefined) return "-";
+    const n = Number(v);
+    if (isNaN(n)) return "-";
+    return n.toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: digits });
+}
+
+// ==================== 策略回测 ====================
+let equityChart = null;
+let drawdownChart = null;
+let btResult = null;
+let strategies = [];
+
+async function loadStrategies() {
+    try {
+        const res = await fetch("/api/strategy-backtest/list");
+        const json = await res.json();
+        strategies = json.strategies || [];
+        const sel = document.getElementById("strategy-select");
+        strategies.forEach(s => {
+            const opt = document.createElement("option");
+            opt.value = s.name;
+            opt.textContent = s.name;
+            sel.appendChild(opt);
+        });
+        // 默认选 v2
+        const v2 = strategies.find(s => s.name.includes("v2"));
+        if (v2) sel.value = v2.name;
+        updateStrategyDesc();
+        sel.onchange = updateStrategyDesc;
+    } catch (e) {
+        console.error("加载策略列表失败", e);
+    }
+}
+
+function updateStrategyDesc() {
+    const sel = document.getElementById("strategy-select");
+    const s = strategies.find(x => x.name === sel.value);
+    document.getElementById("strategy-desc").textContent = s ? s.description : "";
+}
+
+async function runBacktest() {
+    const btn = document.getElementById("bt-run-btn");
+    const strategy = document.getElementById("strategy-select").value;
+    const force = document.getElementById("bt-force").checked;
+    if (!strategy) return;
+    btn.disabled = true;
+    btn.querySelector(".btn-text").classList.add("d-none");
+    btn.querySelector(".btn-spinner").classList.remove("d-none");
+    document.getElementById("bt-status").textContent = "回测运行中，约需 5-10 秒...";
+    try {
+        const res = await fetch("/api/strategy-backtest/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ strategy: strategy, force: force }),
+        });
+        const json = await res.json();
+        if (json.error) {
+            alert("回测失败: " + json.error);
+            return;
+        }
+        btResult = json;
+        renderBacktest(json);
+    } catch (e) {
+        alert("请求失败: " + e);
+    } finally {
+        btn.disabled = false;
+        btn.querySelector(".btn-text").classList.remove("d-none");
+        btn.querySelector(".btn-spinner").classList.remove("d-none");
+        document.getElementById("bt-status").textContent = "";
+    }
+}
+
+function detailHref(symbol) {
+    // 详情页路由：个股/转债 → 股票详情页（detail.html），ETF → etf 详情页
+    const kind = btResult && btResult.strategy && btResult.strategy.kind;
+    if (kind === "stock" || kind === "cb") return `/dashboard/stock/${symbol}`;
+    return `/quant/etf/${symbol}`;
+}
+
+function renderBacktest(json) {
+    // 指标
+    const m = json.metrics;
+    document.getElementById("bt-metrics").style.display = "";
+    const annual = document.getElementById("m-annual");
+    annual.textContent = fmtPct(m.annual_return);
+    annual.className = "fs-5 fw-bold " + pctClass(m.annual_return);
+    const mdd = document.getElementById("m-mdd");
+    mdd.textContent = fmtPct(m.max_drawdown);
+    mdd.className = "fs-5 fw-bold " + (m.max_drawdown < 0 ? "text-success" : "text-muted");
+    document.getElementById("m-sharpe").textContent = m.sharpe_ratio.toFixed(2);
+    const total = document.getElementById("m-total");
+    total.textContent = fmtPct(m.total_return);
+    total.className = "fs-5 fw-bold " + pctClass(m.total_return);
+    document.getElementById("m-extra").innerHTML =
+        `区间 ${json.strategy.start_date.slice(0,10)} ~ ${json.strategy.end_date.slice(0,10)} · ` +
+        `${m.trade_count} 笔交易 · 期末 ${fmtNum(m.end_value)} · 基准年化 ${fmtPct(m.annual_return_benchmark)} · ` +
+        `回撤区间 ${m.mdd_start} ~ ${m.mdd_end}`;
+
+    renderCurves(json);
+    renderPositions(json);
+    renderTrades();
+}
+
+function fmtDate(ymd) {
+    if (!ymd || ymd.length !== 8) return ymd;
+    return ymd.slice(0, 4) + "-" + ymd.slice(4, 6) + "-" + ymd.slice(6, 8);
+}
+
+function renderCurves(json) {
+    const eq = json.equity_curve;
+    const bm = json.benchmark_curve;
+    const dd = json.drawdown_curve;
+
+    if (equityChart) equityChart.destroy();
+    if (drawdownChart) drawdownChart.destroy();
+
+    equityChart = new Chart(document.getElementById("equityChart"), {
+        type: "line",
+        data: {
+            labels: eq.dates.map(fmtDate),
+            datasets: [
+                {
+                    label: "策略净值",
+                    data: eq.values,
+                    borderColor: "rgba(220, 53, 69, 0.9)",
+                    backgroundColor: "rgba(220, 53, 69, 0.1)",
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    tension: 0.1,
+                    fill: false,
+                },
+                {
+                    label: "基准",
+                    data: bm.dates && bm.dates.length ? bm.values : [],
+                    borderColor: "rgba(108, 117, 125, 0.7)",
+                    borderWidth: 1.5,
+                    borderDash: [4, 3],
+                    pointRadius: 0,
+                    tension: 0.1,
+                    fill: false,
+                },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+                legend: { labels: { boxWidth: 20 } },
+                tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${Number(ctx.raw).toFixed(3)}` } },
+            },
+            scales: {
+                x: { ticks: { maxTicksLimit: 10, maxRotation: 0 } },
+                y: { title: { display: true, text: "净值（起点=1）" } },
+            },
+        },
+    });
+
+    drawdownChart = new Chart(document.getElementById("drawdownChart"), {
+        type: "line",
+        data: {
+            labels: dd.dates.map(fmtDate),
+            datasets: [{
+                label: "回撤",
+                data: dd.values,
+                borderColor: "rgba(13, 202, 240, 0.9)",
+                backgroundColor: "rgba(13, 202, 240, 0.2)",
+                borderWidth: 1.5,
+                pointRadius: 0,
+                tension: 0,
+                fill: "origin",
+            }],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: ctx => `回撤: ${(Number(ctx.raw) * 100).toFixed(2)}%` } },
+            },
+            scales: {
+                x: { ticks: { maxTicksLimit: 10, maxRotation: 0 } },
+                y: { max: 0, ticks: { callback: v => (v * 100).toFixed(0) + "%" } },
+            },
+        },
+    });
+}
+
+function renderPositions(json) {
+    const tbody = document.getElementById("position-body");
+    tbody.innerHTML = "";
+    const positions = json.positions || [];
+    if (!positions.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">当前空仓</td></tr>';
+    }
+    const maxPct = Math.max(...positions.map(p => p.percent), 0.01);
+    positions.forEach(p => {
+        const tr = document.createElement("tr");
+        tr.style.cursor = "pointer";
+        tr.onclick = () => { window.location.href = detailHref(p.symbol); };
+        const barWidth = (p.percent / maxPct * 100).toFixed(0);
+        tr.innerHTML = `
+            <td class="font-monospace"><a href="${detailHref(p.symbol)}" onclick="event.stopPropagation()">${p.symbol}</a></td>
+            <td>${p.name || "-"}</td>
+            <td class="${pctClass(p.percent)}">${fmtPct(p.percent)}</td>
+            <td><div class="progress" style="height: 14px;">
+                <div class="progress-bar bg-danger bg-opacity-75" style="width: ${barWidth}%"></div>
+            </div></td>
+        `;
+        tbody.appendChild(tr);
+    });
+    const symbolCount = json.strategy.symbols_count || json.strategy.symbols.length;
+    document.getElementById("position-note").textContent =
+        `组合 ${symbolCount} 只候选 · 现金 ${(1 - positions.reduce((a, p) => a + p.percent, 0)).toFixed(1)}`;
+}
+
+function renderTrades() {
+    if (!btResult) return;
+    const filter = (document.getElementById("trade-filter").value || "").trim().toUpperCase();
+    const trades = (btResult.trades || []).filter(t =>
+        !filter || t.symbol.toUpperCase().includes(filter) || (t.name || "").toUpperCase().includes(filter)
+    );
+    document.getElementById("trade-count").textContent = `共 ${btResult.metrics.trade_count} 条，显示 ${trades.length} 条`;
+    const tbody = document.getElementById("trade-body");
+    tbody.innerHTML = "";
+    if (!trades.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">无匹配记录</td></tr>';
+        return;
+    }
+    trades.forEach(t => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td class="font-monospace small">${fmtDate(t.date)}</td>
+            <td class="font-monospace"><a href="${detailHref(t.symbol)}">${t.symbol}</a></td>
+            <td class="small">${t.name || "-"}</td>
+            <td><span class="badge ${t.desc === '开仓' ? 'bg-danger bg-opacity-75' : (t.desc === '平仓' ? 'bg-success bg-opacity-75' : 'bg-secondary bg-opacity-50')}">${t.desc}</span></td>
+            <td class="small">${fmtPct(t.percent_from)} → ${fmtPct(t.percent_to)}</td>
+            <td class="text-muted small">${fmtNum(t.commission, 1)}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// 初始化：加载策略列表
+loadStrategies();
+</script>
+{% endblock %}

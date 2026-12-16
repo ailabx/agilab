@@ -1,0 +1,103 @@
+name: Quant Site Build & Deploy
+
+on:
+  schedule:
+    # 每个工作日 10:00 UTC = 北京 18:00（A股收盘、Tushare 日线数据落库之后）
+    - cron: "0 10 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      skip_data:
+        description: "只重跑回测、不下载数据"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write   # 回写 quant/data 增量数据
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: quant/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r quant/requirements.txt
+
+      # 1) 增量更新数据 + 全策略回测 + 生成 quant/site/
+      #    TUSHARE_TOKEN 未配置时自动降级为 --no-data（用仓库自带数据回测）
+      - name: Update data & build site
+        working-directory: quant
+        env:
+          TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+          SKIP_DATA: ${{ inputs.skip_data }}
+        run: |
+          if [ -z "$TUSHARE_TOKEN" ] || [ "$SKIP_DATA" = "true" ]; then
+            echo "::notice::未配置 TUSHARE_TOKEN 或选择跳过数据下载，本次仅用仓库已有数据回测"
+            python build_site.py --no-data
+          else
+            python build_site.py
+          fi
+
+      # 2) 把本次增量下载的数据回写到仓库，下次构建从最新日期继续
+      - name: Commit updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add quant/data quant/state 2>/dev/null || true
+          if [ -n "$(git status --porcelain -- quant/data quant/state)" ]; then
+            git commit -m "chore: quant data update $(TZ=Asia/Shanghai date +%Y-%m-%d)"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push
+          else
+            echo "数据无变化，跳过提交"
+          fi
+
+      # 3) 把 quant/site/ 放到 _site/quant/，根路径放一个跳转页
+      - name: Assemble Pages artifact under /quant/
+        run: |
+          mkdir -p _site/quant
+          cp -r quant/site/. _site/quant/
+          printf '%s\n' \
+            '<!doctype html>' \
+            '<meta charset="utf-8">' \
+            '<meta http-equiv="refresh" content="0; url=./quant/">' \
+            '<title>量化策略研究平台</title>' \
+            '<p><a href="./quant/">量化策略研究平台 →</a></p>' \
+            '<script>location.replace("./quant/" + location.search + location.hash)</script>' \
+            > _site/index.html
+
+      # 4) 发布 _site/ 到 GitHub Pages
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

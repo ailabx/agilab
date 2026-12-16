@@ -1,0 +1,42 @@
+# 站点配置 —— 关于我们 / 联系方式
+# 修改本文件后重新运行 `python build_site.py --no-data` 即可更新页面。
+# 所有字段都可留空，留空的卡片会自动隐藏。
+
+[brand]
+name = "量化策略研究平台"
+tagline = "可追溯、可复现的量化回测与策略研究"
+en = "Quantitative Research Platform"
+
+# 关于我们页首段介绍（可多行）
+[intro]
+title = "关于我们"
+desc = "我们专注于公开、可验证的量化策略研究：所有指标、净值曲线与持仓均由统一回测引擎生成，数据每日自动更新，结论可复现、可追溯。"
+desc2 = "关注我们，获取最新策略跟踪、因子研究与过拟合审计方法。"
+
+[contact]
+email = "86820609@qq.com"
+# 如需展示「微信联系」卡片，填写微信号（并按需提供 wechat_qr 图片）；留空则显示下面的个人 QQ 联系
+wechat = ""
+wechat_qr = ""
+
+[personal]
+# 个人 QQ 联系（非群）：QQ 号 + 好友二维码
+qq = "86820609"
+qr = "assets/qr_qq_personal.png"
+desc = "商务合作 · 问题反馈 · 策略交流"
+
+[xiaoe]
+# 小鹅通店铺
+name = "「以交易为生：第二曲线」实战课"
+url = ""  # 填真实店铺主页链接可让卡片标题变为可点击；留空则仅展示下方二维码
+desc = "全站策略代码详解课程 ·「授人以渔」"
+# 课程/店铺二维码图片（已放 site/assets/qr_xiaoe.png）
+qr = "assets/qr_xiaoe.png"
+
+[qq]
+# QQ 交流群
+name = "AGI量化实验室7群"
+group = "720978169"
+desc = "策略交流、问题答疑、更新通知"
+# QQ 群二维码图片（放在 site/assets/ 下，如 assets/qr_qq.png）。这是真实的群二维码截图，需自行上传。
+qr = "assets/qr_qq.png"

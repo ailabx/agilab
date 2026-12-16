@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>量化策略研究平台 · 关于我们</title>
+<style>
+:root {
+  --navy: #0b2239;
+  --navy-2: #123a5c;
+  --accent: #1f6fb2;
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --line: #e2e8ef;
+  --text: #1c2b3a;
+  --muted: #6b7c8f;
+  --up: #c0392b;
+  --down: #1e8e6a;
+  --gold: #b98b2e;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.topbar {
+  background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 100%);
+  color: #fff;
+  padding: 0 24px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+.brand { font-size: 16px; font-weight: 700; letter-spacing: .5px; color: #fff; }
+.brand span { font-weight: 400; opacity: .65; font-size: 12px; margin-left: 10px; letter-spacing: 0; }
+.nav a { color: rgba(255,255,255,.78); font-size: 13px; margin-left: 20px; }
+.nav a:hover { color: #fff; text-decoration: none; }
+.nav a.active { color: #fff; font-weight: 600; border-bottom: 2px solid #fff; padding-bottom: 4px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 26px 24px 56px; }
+.hero { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.hero h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: .3px; }
+.hero .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.badge {
+  display: inline-block; padding: 2px 9px; border-radius: 3px; font-size: 12px;
+  background: rgba(31,111,178,.1); color: var(--accent); margin-left: 8px; vertical-align: 2px;
+}
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+.kpi .k { color: var(--muted); font-size: 12px; letter-spacing: .3px; }
+.kpi .v { font-size: 21px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .n { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.kpi .sub { color: var(--muted); font-size: 11.5px; margin-top: 5px; line-height: 1.55; }
+.kpi .sub b { font-variant-numeric: tabular-nums; }
+.kpi .sub .up { color: var(--up); }
+.kpi .sub .down { color: var(--down); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 18px; overflow: hidden; }
+.card-h { padding: 14px 18px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.card-h h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: .2px; }
+.card-h .hint { color: var(--muted); font-size: 12px; }
+.card-b { padding: 14px 18px 18px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; font-size: 13px; white-space: nowrap; }
+th {
+  background: #f7f9fb; color: var(--muted); font-weight: 600; font-size: 12px;
+  border-top: 1px solid var(--line); letter-spacing: .2px;
+}
+th:first-child, td:first-child { text-align: left; }
+tbody tr:hover { background: #fafcfe; }
+tbody tr:last-child td { border-bottom: none; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.muted { color: var(--muted); }
+.mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 12px; }
+.right { text-align: right; }
+.nowrap { white-space: nowrap; }
+.chart-box { position: relative; height: 360px; }
+.chart-box.tall { height: 420px; }
+.chart-box.short { height: 280px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.pos-card { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; background: #fcfdfe; }
+.pos-card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+.pos-card h3 a { color: var(--text); }
+.pos-card ul { list-style: none; margin: 0; padding: 0; }
+.pos-card li { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 3px 0; border-bottom: 1px dashed #eef1f5; }
+.pos-card li:last-child { border-bottom: none; }
+.pos-card li b { font-variant-numeric: tabular-nums; }
+.pos-card .empty { color: var(--muted); font-size: 12.5px; }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 3px; font-size: 11px; background: #eef2f7; color: var(--muted); }
+.note {
+  background: #fbf7ec; border-left: 3px solid var(--gold); padding: 12px 16px; border-radius: 4px;
+  font-size: 13px; color: #4a3f1a; line-height: 1.75; margin: 14px 0 0;
+}
+.note.blue { background: #eef5fb; border-left-color: var(--accent); color: #173a56; }
+.concl { list-style: none; margin: 0; padding: 0; }
+.concl li { display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px dashed var(--line); font-size: 13.5px; line-height: 1.75; }
+.concl li:last-child { border-bottom: none; }
+.concl .idx {
+  flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--navy); color: #fff;
+  font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 2px;
+}
+.concl b { font-weight: 700; }
+.year-table th:first-child, .year-table td:first-child { width: 96px; }
+.year-table td { font-size: 12.5px; }
+.year-table td.heat { font-weight: 600; }
+.kpi .v { line-height: 1.25; }
+.filters { margin: 6px 0 10px; }
+.filters input {
+  padding: 6px 11px; border: 1px solid #d7dfe8; border-radius: 4px; width: 250px; font-size: 13px;
+  background: #fff; color: var(--text);
+}
+.filters input:focus { outline: none; border-color: var(--accent); }
+.footer { color: var(--muted); font-size: 12px; text-align: center; padding: 12px 0 0; line-height: 1.9; }
+.scroll { overflow-x: auto; }
+.crumb { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.crumb a { color: var(--muted); }
+.stat-row { display: flex; flex-wrap: wrap; gap: 22px; margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+.stat-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---------- 官网风落地页 ---------- */
+body.landing { background: #f5f7fa; }
+body.landing .topbar { position: absolute; left: 0; right: 0; background: transparent; }
+body.landing .masthead-in { padding-top: 108px; }
+.masthead {
+  position: relative;
+  background-color: #071a2d;
+  background-image:
+    radial-gradient(1000px 420px at 82% -12%, rgba(56,140,210,.38), transparent 62%),
+    radial-gradient(720px 360px at 6% 112%, rgba(31,111,178,.28), transparent 64%),
+    linear-gradient(180deg, #071a2d 0%, #0a2138 100%);
+  color: #fff;
+  overflow: hidden;
+}
+.masthead::after {
+  content: "";
+  position: absolute; inset: 0;
+  background-image: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 78%);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 78%);
+  pointer-events: none;
+}
+.masthead-in { position: relative; z-index: 2; padding: 60px 24px 46px; }
+.eyebrow { font-size: 11px; letter-spacing: .24em; color: #63b0e6; font-weight: 600; text-transform: uppercase; }
+.masthead h1 { font-size: 38px; line-height: 1.28; margin: 14px 0 14px; font-weight: 700; letter-spacing: .6px; }
+.masthead .lead { max-width: 620px; margin: 0; color: rgba(255,255,255,.66); font-size: 15px; line-height: 1.85; }
+.masthead .lead b { color: #fff; font-weight: 600; }
+.masthead-cta { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border-radius: 4px;
+  font-size: 13.5px; font-weight: 600; letter-spacing: .3px; transition: all .15s ease;
+}
+.btn.primary { background: #2f80c4; color: #fff; }
+.btn.primary:hover { background: #3d92d8; text-decoration: none; }
+.btn.ghost { color: rgba(255,255,255,.82); border: 1px solid rgba(255,255,255,.24); }
+.btn.ghost:hover { color: #fff; border-color: rgba(255,255,255,.5); text-decoration: none; }
+.masthead-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  margin-top: 40px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; overflow: hidden;
+  background: rgba(255,255,255,.07); gap: 1px;
+}
+.ms { background: rgba(8,28,49,.9); padding: 16px 18px; }
+.ms .k { font-size: 12px; color: rgba(255,255,255,.52); letter-spacing: .4px; }
+.ms .v { font-size: 25px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.ms .n { font-size: 11.5px; color: rgba(255,255,255,.44); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms .v.up { color: #ff8a7a; }
+.masthead-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 18px; font-size: 12px; color: rgba(255,255,255,.45); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: #3ecf8e; display: inline-block; box-shadow: 0 0 0 3px rgba(62,207,142,.18); }
+.dot.warn { background: #f0a63a; box-shadow: 0 0 0 3px rgba(240,166,58,.18); }
+.sec { margin-top: 30px; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sec-head h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: .3px; }
+.sec-head a { font-size: 12.5px; color: var(--accent); }
+.card.flat { border: 1px solid #e4e9f0; border-radius: 8px; box-shadow: 0 1px 2px rgba(16,35,54,.04); }
+.landing .strategy-name a { color: var(--navy); }
+.landing table th { background: #f8fafc; border-top: none; }
+
+
+/* ---------- 关于我们 / 联系方式 ---------- */
+.about-hero { padding: 54px 24px 40px; }
+.about-hero h1 { font-size: 32px; margin: 12px 0 14px; }
+.about-hero .lead { max-width: 700px; }
+.contact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.contact-card {
+  background: #fff; border: 1px solid #e4e9f0; border-radius: 8px; padding: 20px;
+  display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 2px rgba(16,35,54,.04);
+}
+.contact-card .ico {
+  width: 40px; height: 40px; border-radius: 8px; background: #eef4fa; color: var(--accent);
+  display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700;
+}
+.contact-card h3 { margin: 2px 0 0; font-size: 15px; font-weight: 700; }
+.contact-card .val { font-size: 16px; font-weight: 700; color: var(--navy); word-break: break-all; }
+.contact-card .val a { color: var(--navy); }
+.contact-card p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+.qr-box {
+  width: 168px; height: 168px; border: 1px solid #e4e9f0; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center; background: #fff; padding: 8px;
+}
+.qr-box img, .qr-box canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+.qr-ph {
+  width: 168px; height: 168px; border: 1px dashed #c7d3e0; border-radius: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  color: var(--muted); font-size: 12px; text-align: center; background: #fafcfe; padding: 12px;
+}
+.qr-ph b { font-size: 13px; color: var(--navy); }
+.about-block { max-width: 820px; line-height: 1.95; color: #33475b; font-size: 14px; }
+.about-block p { margin: 0 0 12px; }
+.about-block b { color: var(--navy); }
+
+@media (max-width: 900px) {
+  .kpis { grid-template-columns: repeat(2, 1fr); }
+  .masthead-in { padding: 42px 16px 34px; }
+  .masthead h1 { font-size: 28px; }
+  .masthead-stats { grid-template-columns: repeat(2, 1fr); }
+  .grid2 { grid-template-columns: 1fr; }
+  .topbar { padding: 0 14px; }
+  .wrap { padding: 18px 14px 40px; }
+  .brand span { display: none; }
+  .nav a { margin-left: 12px; }
+  table { font-size: 12px; }
+  th, td { padding: 7px 7px; }
+}
+
+.action-buy { color: var(--up); font-weight: 600; }
+.action-sell { color: var(--down); font-weight: 600; }
+.action-adjust { color: #b98b2e; font-weight: 600; }
+</style>
+<script src="assets/chart.umd.min.js"></script>
+<script src="assets/qrcode.min.js"></script>
+</head>
+<body>
+
+<div class="topbar">
+  <a class="brand" href="index.html" style="color:#fff;text-decoration:none">量化策略研究平台<span>数据截至 2026-12-15</span></a>
+  <div class="nav"><a href="index.html" class="">总览</a><a href="all.html" class="">策略对比</a><a href="about.html" class="active">关于我们</a></div>
+</div>
+
+<div class="masthead">
+  <div class="wrap masthead-in" style="padding-top:96px;padding-bottom:44px">
+    <div class="crumb" style="color:rgba(255,255,255,.5);margin-bottom:14px"><a href="index.html" style="color:rgba(255,255,255,.55)">总览</a> / 关于我们</div>
+    <div class="eyebrow">Quantitative Research Platform</div>
+    <h1 style="font-size:34px;margin:14px 0 12px">关于我们</h1>
+    <p class="lead">可追溯、可复现的量化回测与策略研究</p>
+  </div>
+</div>
+
+<div class="wrap landing">
+  <div class="card flat">
+    <div class="card-h"><h2>量化策略研究平台</h2><span class="hint">About Us</span></div>
+    <div class="card-b">
+      <div class="about-block">
+        <p>我们专注于公开、可验证的量化策略研究：所有指标、净值曲线与持仓均由统一回测引擎生成，数据每日自动更新，结论可复现、可追溯。</p>
+        <p>关注我们，获取最新策略跟踪、因子研究与过拟合审计方法。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-head"><h2>联系我们</h2><span class="hint" style="color:var(--muted);font-size:12.5px">扫码或点击链接</span></div>
+    <div class="contact-grid">
+        <div class="contact-card">
+          <div class="ico">店</div>
+          <h3>小鹅通店铺</h3>
+          <div class="val">「以交易为生：第二曲线」实战课</div>
+          <p>全站策略代码详解课程 ·「授人以渔」</p>
+          <div class="qr-box"><img src="assets/qr_xiaoe.png" alt="访问店铺"></div>
+        </div>
+        <div class="contact-card">
+          <div class="ico">Q</div>
+          <h3>AGI量化实验室7群</h3>
+          <div class="val">群号 720978169</div>
+          <p>策略交流、问题答疑、更新通知</p>
+          <div class="qr-box"><img src="assets/qr_qq.png" alt="QQ群二维码"></div>
+        </div>
+        <div class="contact-card">
+          <div class="ico">联</div>
+          <h3>QQ / 邮箱联系</h3>
+          <div class="val">QQ 86820609</div>
+          <p>邮箱：<a href="mailto:86820609@qq.com">86820609@qq.com</a></p>
+          <p>商务合作 · 问题反馈 · 策略交流</p>
+          <div class="qr-box"><img src="assets/qr_qq_personal.png" alt="QQ好友二维码"></div>
+        </div></div>
+  </div>
+
+  <div class="note blue" style="margin-top:22px">
+    商务合作、内容授权或问题反馈，也可直接发邮件至 <a href="mailto:86820609@qq.com">86820609@qq.com</a>。
+  </div>
+</div>
+
+<div class="wrap" style="padding-top:0">
+  <div class="footer">历史回测数据，不构成投资建议。</div>
+</div>
+
+
+</body>
+</html>

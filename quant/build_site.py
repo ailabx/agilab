@@ -1,0 +1,1286 @@
+"""构建量化研究看板站点（GitHub Pages）
+
+流程：
+  1) 增量更新数据（update_data.update_all，可 --no-data 跳过）
+  2) 回测 strategies/ 下全部 TOML 策略（复用 daily_update.run_all_strategies）
+  3) 生成静态站点到 site/：
+       site/index.html                 总览（指标表 / 净值回撤 / 逐年矩阵）
+       site/strategy_<slug>.html       单个策略详情（指标 / 净值回撤 / 逐年 / 持仓 / 调仓）
+       site/all.html                   全策略对比
+       site/data/summary.json          机器可读的汇总（供二次消费）
+       site/assets/chart.umd.min.js    随仓库自带的 Chart.js（不依赖外网 CDN）
+
+用法：
+    python build_site.py                # 增量更新数据 + 回测 + 生成站点
+    python build_site.py --no-data      # 跳过数据下载，只用仓库已有数据回测
+"""
+
+from __future__ import annotations
+
+import argparse
+import html as html_lib
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+
+from daily_update import (
+    _collect_extra_data_needs,
+    _is_futures_strategy,
+    _merge_needs,
+    run_all_strategies,
+)
+from engine import STRATEGIES_DIR, load_strategy_config
+from indicators import calc_metrics
+from pos_report import POS_CSS
+from update_data import update_all, TZ_CN, STATUS_FILE
+
+BASE_DIR = Path(__file__).resolve().parent
+SITE_DIR = BASE_DIR / "site"
+ASSETS_DIR = SITE_DIR / "assets"
+DATA_OUT = SITE_DIR / "data"
+SITE_CFG_FILE = BASE_DIR / "site_config.toml"
+
+_SITE_CFG: Optional[Dict[str, Any]] = None
+
+
+def load_site_config() -> Dict[str, Any]:
+    """读取 site_config.toml（关于我们 / 联系方式）；缺文件时返回空配置"""
+    global _SITE_CFG
+    if _SITE_CFG is not None:
+        return _SITE_CFG
+    try:
+        import tomllib
+    except ImportError:  # Python < 3.11
+        import tomli as tomllib  # type: ignore
+    if not SITE_CFG_FILE.exists():
+        _SITE_CFG = {}
+        return _SITE_CFG
+    try:
+        with open(SITE_CFG_FILE, "rb") as f:
+            _SITE_CFG = tomllib.load(f)
+    except Exception as exc:
+        print(f"[warn] 解析 {SITE_CFG_FILE.name} 失败: {exc}")
+        _SITE_CFG = {}
+    return _SITE_CFG
+
+
+def _cfg(section: str, key: str, default: str = "") -> str:
+    return str((load_site_config().get(section) or {}).get(key, default) or default)
+
+# 策略 slug（文件名）→ 中文名映射由 TOML 的 name 提供
+PALETTE = [
+    "#0b2f4f", "#1f6fb2", "#c0392b", "#1e8e6a", "#d99a1b",
+    "#6b4fa0", "#2a9d8f", "#8c5a3c",
+]
+
+# 图表坐标轴用到的辅助函数（所有页面共享）
+CHART_HELPERS = r"""
+function pctAxis(v) { return (v * 100).toFixed(0) + '%'; }
+function makeLineChart(canvasId, labels, datasets, opts) {
+  opts = opts || {};
+  var yFmt = opts.yFmt || pctAxis;
+  var el = document.getElementById(canvasId);
+  if (!el) return null;
+  return new Chart(el, {
+    type: 'line',
+    data: { labels: labels, datasets: datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          position: 'top',
+          labels: { boxWidth: 12, boxHeight: 2, usePointStyle: false, font: { size: 12 } }
+        },
+        tooltip: {
+          callbacks: {
+            label: function (ctx) {
+              var v = ctx.parsed.y;
+              if (v === null || v === undefined) return ctx.dataset.label + ': —';
+              return ctx.dataset.label + ': ' + (v * 100).toFixed(2) + '%';
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: opts.maxTicks || 8, font: { size: 11 } },
+          grid: { display: false }
+        },
+        y: {
+          ticks: { callback: yFmt, font: { size: 11 } },
+          grid: { color: '#eef1f5' }
+        }
+      }
+    }
+  });
+}
+"""
+
+CSS = """
+:root {
+  --navy: #0b2239;
+  --navy-2: #123a5c;
+  --accent: #1f6fb2;
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --line: #e2e8ef;
+  --text: #1c2b3a;
+  --muted: #6b7c8f;
+  --up: #c0392b;
+  --down: #1e8e6a;
+  --gold: #b98b2e;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.topbar {
+  background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 100%);
+  color: #fff;
+  padding: 0 24px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+.brand { font-size: 16px; font-weight: 700; letter-spacing: .5px; color: #fff; }
+.brand span { font-weight: 400; opacity: .65; font-size: 12px; margin-left: 10px; letter-spacing: 0; }
+.nav a { color: rgba(255,255,255,.78); font-size: 13px; margin-left: 20px; }
+.nav a:hover { color: #fff; text-decoration: none; }
+.nav a.active { color: #fff; font-weight: 600; border-bottom: 2px solid #fff; padding-bottom: 4px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 26px 24px 56px; }
+.hero { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.hero h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: .3px; }
+.hero .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.badge {
+  display: inline-block; padding: 2px 9px; border-radius: 3px; font-size: 12px;
+  background: rgba(31,111,178,.1); color: var(--accent); margin-left: 8px; vertical-align: 2px;
+}
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+.kpi .k { color: var(--muted); font-size: 12px; letter-spacing: .3px; }
+.kpi .v { font-size: 21px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .n { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.kpi .sub { color: var(--muted); font-size: 11.5px; margin-top: 5px; line-height: 1.55; }
+.kpi .sub b { font-variant-numeric: tabular-nums; }
+.kpi .sub .up { color: var(--up); }
+.kpi .sub .down { color: var(--down); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 18px; overflow: hidden; }
+.card-h { padding: 14px 18px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.card-h h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: .2px; }
+.card-h .hint { color: var(--muted); font-size: 12px; }
+.card-b { padding: 14px 18px 18px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; font-size: 13px; white-space: nowrap; }
+th {
+  background: #f7f9fb; color: var(--muted); font-weight: 600; font-size: 12px;
+  border-top: 1px solid var(--line); letter-spacing: .2px;
+}
+th:first-child, td:first-child { text-align: left; }
+tbody tr:hover { background: #fafcfe; }
+tbody tr:last-child td { border-bottom: none; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.muted { color: var(--muted); }
+.mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 12px; }
+.right { text-align: right; }
+.nowrap { white-space: nowrap; }
+.chart-box { position: relative; height: 360px; }
+.chart-box.tall { height: 420px; }
+.chart-box.short { height: 280px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.pos-card { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; background: #fcfdfe; }
+.pos-card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+.pos-card h3 a { color: var(--text); }
+.pos-card ul { list-style: none; margin: 0; padding: 0; }
+.pos-card li { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 3px 0; border-bottom: 1px dashed #eef1f5; }
+.pos-card li:last-child { border-bottom: none; }
+.pos-card li b { font-variant-numeric: tabular-nums; }
+.pos-card .empty { color: var(--muted); font-size: 12.5px; }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 3px; font-size: 11px; background: #eef2f7; color: var(--muted); }
+.note {
+  background: #fbf7ec; border-left: 3px solid var(--gold); padding: 12px 16px; border-radius: 4px;
+  font-size: 13px; color: #4a3f1a; line-height: 1.75; margin: 14px 0 0;
+}
+.note.blue { background: #eef5fb; border-left-color: var(--accent); color: #173a56; }
+.concl { list-style: none; margin: 0; padding: 0; }
+.concl li { display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px dashed var(--line); font-size: 13.5px; line-height: 1.75; }
+.concl li:last-child { border-bottom: none; }
+.concl .idx {
+  flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--navy); color: #fff;
+  font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 2px;
+}
+.concl b { font-weight: 700; }
+.year-table th:first-child, .year-table td:first-child { width: 96px; }
+.year-table td { font-size: 12.5px; }
+.year-table td.heat { font-weight: 600; }
+.kpi .v { line-height: 1.25; }
+.filters { margin: 6px 0 10px; }
+.filters input {
+  padding: 6px 11px; border: 1px solid #d7dfe8; border-radius: 4px; width: 250px; font-size: 13px;
+  background: #fff; color: var(--text);
+}
+.filters input:focus { outline: none; border-color: var(--accent); }
+.footer { color: var(--muted); font-size: 12px; text-align: center; padding: 12px 0 0; line-height: 1.9; }
+.scroll { overflow-x: auto; }
+.crumb { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.crumb a { color: var(--muted); }
+.stat-row { display: flex; flex-wrap: wrap; gap: 22px; margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+.stat-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---------- 官网风落地页 ---------- */
+body.landing { background: #f5f7fa; }
+body.landing .topbar { position: absolute; left: 0; right: 0; background: transparent; }
+body.landing .masthead-in { padding-top: 108px; }
+.masthead {
+  position: relative;
+  background-color: #071a2d;
+  background-image:
+    radial-gradient(1000px 420px at 82% -12%, rgba(56,140,210,.38), transparent 62%),
+    radial-gradient(720px 360px at 6% 112%, rgba(31,111,178,.28), transparent 64%),
+    linear-gradient(180deg, #071a2d 0%, #0a2138 100%);
+  color: #fff;
+  overflow: hidden;
+}
+.masthead::after {
+  content: "";
+  position: absolute; inset: 0;
+  background-image: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 78%);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 78%);
+  pointer-events: none;
+}
+.masthead-in { position: relative; z-index: 2; padding: 60px 24px 46px; }
+.eyebrow { font-size: 11px; letter-spacing: .24em; color: #63b0e6; font-weight: 600; text-transform: uppercase; }
+.masthead h1 { font-size: 38px; line-height: 1.28; margin: 14px 0 14px; font-weight: 700; letter-spacing: .6px; }
+.masthead .lead { max-width: 620px; margin: 0; color: rgba(255,255,255,.66); font-size: 15px; line-height: 1.85; }
+.masthead .lead b { color: #fff; font-weight: 600; }
+.masthead-cta { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border-radius: 4px;
+  font-size: 13.5px; font-weight: 600; letter-spacing: .3px; transition: all .15s ease;
+}
+.btn.primary { background: #2f80c4; color: #fff; }
+.btn.primary:hover { background: #3d92d8; text-decoration: none; }
+.btn.ghost { color: rgba(255,255,255,.82); border: 1px solid rgba(255,255,255,.24); }
+.btn.ghost:hover { color: #fff; border-color: rgba(255,255,255,.5); text-decoration: none; }
+.masthead-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  margin-top: 40px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; overflow: hidden;
+  background: rgba(255,255,255,.07); gap: 1px;
+}
+.ms { background: rgba(8,28,49,.9); padding: 16px 18px; }
+.ms .k { font-size: 12px; color: rgba(255,255,255,.52); letter-spacing: .4px; }
+.ms .v { font-size: 25px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.ms .n { font-size: 11.5px; color: rgba(255,255,255,.44); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms .v.up { color: #ff8a7a; }
+.masthead-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 18px; font-size: 12px; color: rgba(255,255,255,.45); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: #3ecf8e; display: inline-block; box-shadow: 0 0 0 3px rgba(62,207,142,.18); }
+.dot.warn { background: #f0a63a; box-shadow: 0 0 0 3px rgba(240,166,58,.18); }
+.sec { margin-top: 30px; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sec-head h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: .3px; }
+.sec-head a { font-size: 12.5px; color: var(--accent); }
+.card.flat { border: 1px solid #e4e9f0; border-radius: 8px; box-shadow: 0 1px 2px rgba(16,35,54,.04); }
+.landing .strategy-name a { color: var(--navy); }
+.landing table th { background: #f8fafc; border-top: none; }
+
+
+/* ---------- 关于我们 / 联系方式 ---------- */
+.about-hero { padding: 54px 24px 40px; }
+.about-hero h1 { font-size: 32px; margin: 12px 0 14px; }
+.about-hero .lead { max-width: 700px; }
+.contact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.contact-card {
+  background: #fff; border: 1px solid #e4e9f0; border-radius: 8px; padding: 20px;
+  display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 2px rgba(16,35,54,.04);
+}
+.contact-card .ico {
+  width: 40px; height: 40px; border-radius: 8px; background: #eef4fa; color: var(--accent);
+  display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700;
+}
+.contact-card h3 { margin: 2px 0 0; font-size: 15px; font-weight: 700; }
+.contact-card .val { font-size: 16px; font-weight: 700; color: var(--navy); word-break: break-all; }
+.contact-card .val a { color: var(--navy); }
+.contact-card p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+.qr-box {
+  width: 168px; height: 168px; border: 1px solid #e4e9f0; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center; background: #fff; padding: 8px;
+}
+.qr-box img, .qr-box canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+.qr-ph {
+  width: 168px; height: 168px; border: 1px dashed #c7d3e0; border-radius: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  color: var(--muted); font-size: 12px; text-align: center; background: #fafcfe; padding: 12px;
+}
+.qr-ph b { font-size: 13px; color: var(--navy); }
+.about-block { max-width: 820px; line-height: 1.95; color: #33475b; font-size: 14px; }
+.about-block p { margin: 0 0 12px; }
+.about-block b { color: var(--navy); }
+
+@media (max-width: 900px) {
+  .kpis { grid-template-columns: repeat(2, 1fr); }
+  .masthead-in { padding: 42px 16px 34px; }
+  .masthead h1 { font-size: 28px; }
+  .masthead-stats { grid-template-columns: repeat(2, 1fr); }
+  .grid2 { grid-template-columns: 1fr; }
+  .topbar { padding: 0 14px; }
+  .wrap { padding: 18px 14px 40px; }
+  .brand span { display: none; }
+  .nav a { margin-left: 12px; }
+  table { font-size: 12px; }
+  th, td { padding: 7px 7px; }
+}
+"""
+
+POS_EXTRA_CSS = """
+.action-buy { color: var(--up); font-weight: 600; }
+.action-sell { color: var(--down); font-weight: 600; }
+.action-adjust { color: #b98b2e; font-weight: 600; }
+"""
+
+
+# ---------------------------------------------------------------------------
+# 格式化工具
+# ---------------------------------------------------------------------------
+
+def esc(s: Any) -> str:
+    return html_lib.escape(str(s), quote=True)
+
+
+def pct(x: Optional[float], digits: int = 2, signed: bool = False) -> str:
+    if x is None:
+        return "—"
+    v = float(x) * 100
+    if signed:
+        return f"{v:+.{digits}f}%"
+    return f"{v:.{digits}f}%"
+
+
+def num(x: Optional[float], digits: int = 2) -> str:
+    if x is None:
+        return "—"
+    return f"{float(x):.{digits}f}"
+
+
+def cls_of(x: Optional[float]) -> str:
+    if x is None:
+        return ""
+    return "up" if x >= 0 else "down"
+
+
+def pct_cell(x: Optional[float], digits: int = 2, signed: bool = False) -> str:
+    if x is None:
+        return '<td class="muted">—</td>'
+    return f'<td class="{cls_of(x)}">{pct(x, digits, signed)}</td>'
+
+
+def safe_name(res: Dict[str, Any]) -> str:
+    return res["name"].replace(" ", "_").replace("(", "").replace(")", "")
+
+
+def slug_of(res: Dict[str, Any]) -> str:
+    p = res.get("_toml_path")
+    if p is not None:
+        return Path(p).stem
+    return safe_name(res)
+
+
+def as_of_of(res: Dict[str, Any]) -> str:
+    return res["nav"].index[-1].strftime("%Y-%m-%d")
+
+
+def start_of(res: Dict[str, Any]) -> str:
+    return res["nav"].index[0].strftime("%Y-%m-%d")
+
+
+def now_cn() -> str:
+    return datetime.now(TZ_CN).strftime("%Y-%m-%d %H:%M")
+
+
+BENCH_CODE = "510300.SH"
+BENCH_NAME = "沪深300ETF"
+_BENCH_CACHE: Dict[str, Any] = {}
+
+
+def load_benchmark() -> Optional[pd.Series]:
+    """读取基准 510300.SH 的后复权收盘价（date index）"""
+    if "bench" in _BENCH_CACHE:
+        return _BENCH_CACHE["bench"]
+    path = BASE_DIR / "data" / f"{BENCH_CODE}.csv"
+    if not path.exists():
+        _BENCH_CACHE["bench"] = None
+        return None
+    df = pd.read_csv(path, parse_dates=["date"])
+    if df.empty:
+        _BENCH_CACHE["bench"] = None
+        return None
+    ser = df.set_index("date")["adj_close"].sort_index()
+    _BENCH_CACHE["bench"] = ser
+    return ser
+
+
+def bench_window(start: str, end: str) -> Optional[pd.DataFrame]:
+    """基准在 [start, end] 区间内的净值（归一为 1）与指标"""
+    ser = load_benchmark()
+    if ser is None:
+        return None
+    s = ser[(ser.index >= pd.Timestamp(start)) & (ser.index <= pd.Timestamp(end))]
+    if s.empty:
+        return None
+    nav = s / s.iloc[0]
+    m = calc_metrics(nav, 0)
+    return {"nav": nav, "metrics": m, "start": nav.index[0].strftime("%Y-%m-%d"),
+            "end": nav.index[-1].strftime("%Y-%m-%d")}
+
+
+# ---------------------------------------------------------------------------
+# 图表数据
+# ---------------------------------------------------------------------------
+
+def cum_points(nav: pd.Series, step: int = 1) -> List[Tuple[str, float]]:
+    base = float(nav.iloc[0])
+    out: List[Tuple[str, float]] = []
+    n = len(nav)
+    for i, (d, v) in enumerate(nav.items()):
+        if step > 1 and i % step != 0 and i != n - 1:
+            continue
+        out.append((d.strftime("%Y-%m-%d"), round(float(v) / base - 1.0, 5)))
+    return out
+
+
+def dd_points(nav: pd.Series, step: int = 1) -> List[Tuple[str, float]]:
+    cm = nav.cummax()
+    out: List[Tuple[str, float]] = []
+    n = len(nav)
+    for i, (d, v) in enumerate(nav.items()):
+        if step > 1 and i % step != 0 and i != n - 1:
+            continue
+        out.append((d.strftime("%Y-%m-%d"), round(float(v / cm.loc[d]) - 1.0, 5)))
+    return out
+
+
+def align_datasets(
+    series: List[Tuple[str, List[Tuple[str, float]]]], color_of: List[str], step: int = 5
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """把多条 (date, value) 序列对齐到统一 labels 上，labels 可按 step 降采样"""
+    all_dates = sorted({d for _, pts in series for d, _ in pts})
+    if step > 1:
+        keep = all_dates[::step]
+        if all_dates and keep[-1] != all_dates[-1]:
+            keep.append(all_dates[-1])
+        labels = keep
+    else:
+        labels = all_dates
+    label_set = set(labels)
+
+    datasets = []
+    for (name, pts), color in zip(series, color_of):
+        mp = {d: v for d, v in pts}
+        data = [mp.get(d) if d in label_set else None for d in labels]
+        datasets.append(
+            {
+                "label": name,
+                "data": data,
+                "borderColor": color,
+                "backgroundColor": color,
+                "borderWidth": 1.7,
+                "fill": False,
+                "tension": 0.1,
+                "pointRadius": 0,
+                "pointHoverRadius": 3,
+                "spanGaps": True,
+            }
+        )
+    return labels, datasets
+
+
+def heat_bg(x: float) -> str:
+    """按收益正负给逐年收益单元格上浅色底（涨红跌绿）"""
+    a = min(abs(x) / 0.35, 1.0) * 0.16 + 0.03
+    if x >= 0:
+        return f"background: rgba(192,57,43,{a:.2f});"
+    return f"background: rgba(30,142,106,{a:.2f});"
+
+
+def kpi_item(k: str, v: str, c: str = "", small: bool = False, sub: str = "") -> str:
+    style = ' style="font-size:15px"' if small else ""
+    sub_html = f'<div class="sub">{sub}</div>' if sub else ""
+    return (f'<div class="kpi"><div class="k">{esc(k)}</div>'
+            f'<div class="v {c}"{style}>{esc(v)}</div>{sub_html}</div>')
+
+
+# ---------------------------------------------------------------------------
+# 页面骨架
+# ---------------------------------------------------------------------------
+
+def topbar(as_of: str, active: str = "index") -> str:
+    nav_items = [
+        ("index.html", "总览", "index"),
+        ("all.html", "策略对比", "all"),
+        ("about.html", "关于我们", "about"),
+    ]
+    links = "".join(
+        f'<a href="{href}" class="{"active" if key == active else ""}">{esc(title)}</a>'
+        for href, title, key in nav_items
+    )
+    brand = _cfg("brand", "name", "量化策略研究看板")
+    return f"""
+<div class="topbar">
+  <a class="brand" href="index.html" style="color:#fff;text-decoration:none">{esc(brand)}<span>数据截至 {esc(as_of)}</span></a>
+  <div class="nav">{links}</div>
+</div>"""
+
+
+def page_shell(title: str, as_of: str, active: str, body: str, scripts: str = "", body_class: str = "") -> str:
+    scripts_block = f"<script>{scripts}</script>" if scripts else ""
+    cls = f' class="{body_class}"' if body_class else ""
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{esc(title)}</title>
+<style>{CSS}{POS_EXTRA_CSS}</style>
+<script src="assets/chart.umd.min.js"></script>
+<script src="assets/qrcode.min.js"></script>
+</head>
+<body{cls}>
+{topbar(as_of, active)}
+{body}
+{scripts_block}
+</body>
+</html>
+"""
+
+
+def footer_block(extra: str = "", brief: bool = False) -> str:
+    note = f"<div>{extra}</div>" if extra else ""
+    if brief:
+        return f"""
+<div class="wrap" style="padding-top:0">
+  <div class="footer">{note}历史回测数据，不构成投资建议。</div>
+</div>"""
+    return f"""
+<div class="wrap" style="padding-top:0">
+  <div class="footer">
+    {note}
+    本页面由 GitHub Actions 自动更新：数据下载 → 全策略回测 → 静态站点发布。所有业绩均为历史回测，不包含冲击成本、涨跌停无法成交、申赎限额等实盘约束，不构成投资建议。
+  </div>
+</div>"""
+
+
+# ---------------------------------------------------------------------------
+# 页面：策略详情
+# ---------------------------------------------------------------------------
+
+def build_strategy_page(res: Dict[str, Any], as_of_all: str, color: str) -> str:
+    name = res["name"]
+    nav = res["nav"]
+    m = res["metrics"]
+    slug = slug_of(res)
+    as_of = as_of_of(res)
+    start = start_of(res)
+
+    cum = cum_points(nav)
+    dd = dd_points(nav)
+
+    # ---- 基准（510300.SH）同区间指标 ----
+    bw = bench_window(start, as_of)
+    bm = bw["metrics"] if bw else None
+    bench_label = f"{BENCH_NAME} {BENCH_CODE}"
+
+    def _sub(pair: str, diff: Optional[float] = None, pp: bool = True) -> str:
+        """KPI 卡片第二行：基准值 + 可选差值（pp 为百分点，否则为绝对差）"""
+        if not bm:
+            return ""
+        txt = f'基准 <b class="muted">{esc(pair)}</b>'
+        if diff is not None:
+            d = f"{diff*100:+.2f}pp" if pp else f"{diff:+.2f}"
+            txt += f' · <b class="{cls_of(diff)}">{d}</b>'
+        return txt
+
+    calmar = m["annual_return"] / abs(m["max_drawdown"]) if m["max_drawdown"] else 0.0
+    b_calmar = (bm["annual_return"] / abs(bm["max_drawdown"])) if (bm and bm["max_drawdown"]) else None
+
+    kpi_html = "".join([
+        kpi_item("年化收益", pct(m["annual_return"]), cls_of(m["annual_return"]),
+                 sub=_sub(pct(bm["annual_return"]), m["annual_return"] - bm["annual_return"]) if bm else ""),
+        kpi_item("年化波动", pct(m["annual_vol"]),
+                 sub=_sub(pct(bm["annual_vol"])) if bm else ""),
+        kpi_item("夏普比率", num(m["sharpe"]),
+                 sub=_sub(num(bm["sharpe"]), m["sharpe"] - bm["sharpe"], pp=False) if bm else ""),
+        kpi_item("最大回撤", pct(m["max_drawdown"]), "down",
+                 sub=_sub(pct(bm["max_drawdown"]), m["max_drawdown"] - bm["max_drawdown"]) if bm else ""),
+        kpi_item("累计收益", pct(m["total_return"], 1), cls_of(m["total_return"]),
+                 sub=_sub(pct(bm["total_return"], 1), m["total_return"] - bm["total_return"]) if bm else ""),
+        kpi_item("Calmar", num(calmar),
+                 sub=_sub(num(b_calmar), calmar - b_calmar, pp=False) if b_calmar is not None else ""),
+        kpi_item("交易笔数", str(m["n_rebalance"])),
+        kpi_item("回测区间", f"{start} ~ {as_of}", small=True),
+    ])
+
+    # ---- 逐年收益（含基准列） ----
+    yrs = sorted(m["yearly"].keys())
+    by_yearly = bm["yearly"] if bm else {}
+    yrows = []
+    for y in yrs:
+        v = m["yearly"][y]
+        bv = by_yearly.get(y)
+        cells = (f'<td class="{cls_of(v)}" style="{heat_bg(v)}">{pct(v)}</td>')
+        if bm:
+            bcell = (f'<td class="{cls_of(bv)}" style="{heat_bg(bv)}">{pct(bv)}</td>'
+                     if bv is not None else '<td class="muted">—</td>')
+            cells += bcell
+        yrows.append(f'<tr><td><b>{y}</b></td>{cells}</tr>')
+    yhead = '<th>年份</th><th>策略收益</th>' + (f'<th>基准 {BENCH_CODE}</th>' if bm else '')
+    yearly_card = f"""
+    <div class="card">
+      <div class="card-h"><h2>逐年收益</h2><span class="hint">单年度区间收益，未年化{' · 基准 ' + BENCH_CODE if bm else ''}</span></div>
+      <div class="card-b scroll">
+        <table class="year-table"><thead><tr>{yhead}</tr></thead><tbody>{"".join(yrows)}</tbody></table>
+      </div>
+    </div>"""
+
+    # ---- 当前持仓 ----
+    positions = res.get("positions", [])
+    if positions:
+        pos_rows = "".join(
+            f'<tr><td><b>{esc(p["symbol"])}</b></td><td style="text-align:left">{esc(p["name"])}</td>'
+            f'<td>{pct(p["weight"], 2)}</td></tr>'
+            for p in sorted(positions, key=lambda x: -x["weight"])
+        )
+        total_w = sum(p["weight"] for p in positions)
+        pos_html = f"""
+        <div class="stat-row">
+          <span>持仓数 <b>{len(positions)}</b></span>
+          <span>合计权重 <b>{pct(total_w)}</b></span>
+          <span>现金 <b>{pct(max(1 - total_w, 0))}</b></span>
+          <span>持仓日期 <b>{esc(as_of)}</b></span>
+        </div>
+        <div class="scroll"><table><thead><tr><th>代码</th><th style="text-align:left">名称</th><th>权重</th></tr></thead>
+        <tbody>{pos_rows}</tbody></table></div>"""
+    else:
+        pos_html = '<div class="muted">当前空仓</div>'
+
+    # ---- 调仓记录（仅最近 3 个月，以回测最后一个交易日为基准） ----
+    all_trades = sorted(res.get("trades", []), key=lambda x: x["date"], reverse=True)
+    cutoff = (nav.index[-1] - pd.DateOffset(months=3)).strftime("%Y%m%d")
+    trades = [t for t in all_trades if str(t["date"]) >= cutoff]
+    trade_rows = []
+    for t in trades:
+        act = str(t.get("action", ""))
+        act_cls = "action-buy" if ("买" in act or "加" in act) else ("action-sell" if ("卖" in act or "减" in act) else "action-adjust")
+        trade_rows.append(
+            f'<tr><td class="nowrap mono">{esc(t["date"])}</td><td><b>{esc(t["symbol"])}</b></td>'
+            f'<td style="text-align:left">{esc(t.get("name", ""))}</td>'
+            f'<td class="{act_cls}">{esc(act)}</td>'
+            f'<td>{pct(t.get("prev_weight"), 2)}</td><td>{pct(t.get("target_weight"), 2)}</td></tr>'
+        )
+    if not trade_rows:
+        trade_rows.append('<tr><td colspan="6" class="muted">（最近 3 个月无调仓记录）</td></tr>')
+
+    body = f"""
+<div class="wrap">
+  <div class="crumb"><a href="index.html">总览</a> / 策略详情</div>
+  <div class="hero">
+    <div>
+      <h1>{esc(name)}</h1>
+      <div class="sub">数据截至 {esc(as_of)} · {esc(res.get("freq_note", ""))} · 单边成本见 TOML</div>
+    </div>
+    <div><span class="tag">{esc(res.get("_kind", "策略"))}</span></div>
+  </div>
+
+  <div class="kpis">{kpi_html}</div>
+
+  <div class="card">
+    <div class="card-h"><h2>累计收益曲线</h2><span class="hint">{esc(start)} 起，起点归一为 0% · 对比基准 {BENCH_CODE}</span></div>
+    <div class="card-b"><div class="chart-box tall"><canvas id="cumChart"></canvas></div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>回撤曲线</h2><span class="hint">相对历史最高点的回撤幅度 · 含基准 {BENCH_CODE}</span></div>
+    <div class="card-b"><div class="chart-box"><canvas id="ddChart"></canvas></div></div>
+  </div>
+
+  {yearly_card}
+
+  <div class="card">
+    <div class="card-h"><h2>当前持仓（{esc(as_of)}）</h2><span class="hint">按权重降序</span></div>
+    <div class="card-b">{pos_html}</div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>历史调仓记录</h2><span class="hint">最近 3 个月（{esc(cutoff[:4])}-{esc(cutoff[4:6])}-{esc(cutoff[6:])} 起）· 倒序 · 共 {len(trades)} 笔</span></div>
+    <div class="card-b">
+      <div class="filters"><input type="text" id="tradeFilter" placeholder="输入代码 / 名称 / 日期 / 动作过滤..." onkeyup="filterTrades()"></div>
+      <div class="scroll"><table id="tradeTable"><thead><tr><th>日期</th><th>代码</th><th style="text-align:left">名称</th><th>动作</th><th>前权重</th><th>目标权重</th></tr></thead>
+      <tbody>{"".join(trade_rows)}</tbody></table></div>
+    </div>
+  </div>
+</div>
+{footer_block()}
+"""
+
+    # 基准曲线（与策略同区间、同日期轴）
+    bench_cum_pts = {}
+    bench_dd_pts = {}
+    if bw is not None:
+        bnav = bw["nav"]
+        bbase = float(bnav.iloc[0])
+        bcm = bnav.cummax()
+        for d, v in bnav.items():
+            ds = d.strftime("%Y-%m-%d")
+            bench_cum_pts[ds] = round(float(v) / bbase - 1.0, 5)
+            bench_dd_pts[ds] = round(float(v / bcm.loc[d]) - 1.0, 5)
+
+    scripts = CHART_HELPERS + f"""
+var cumLabels = {json.dumps([p[0] for p in cum])};
+var cumData = {json.dumps([{"label": name, "data": [p[1] for p in cum], "borderColor": color, "backgroundColor": color, "borderWidth": 1.7, "fill": False, "tension": 0.1, "pointRadius": 0, "pointHoverRadius": 3}], ensure_ascii=False)};
+var benchCum = {json.dumps(bench_cum_pts, ensure_ascii=False)};
+if (Object.keys(benchCum).length) {{
+  var bc = cumLabels.map(function (d) {{ return benchCum[d] === undefined ? null : benchCum[d]; }});
+  cumData.push({{label: "基准 {BENCH_CODE}", data: bc, borderColor: "#9aa7b4", backgroundColor: "#9aa7b4", borderWidth: 1.4, borderDash: [5, 4], fill: false, tension: 0.1, pointRadius: 0, pointHoverRadius: 3}});
+}}
+var ddLabels = {json.dumps([p[0] for p in dd])};
+var ddData = {json.dumps([{"label": "策略回撤", "data": [p[1] for p in dd], "borderColor": "#c0392b", "backgroundColor": "#c0392b", "borderWidth": 1.5, "fill": True, "tension": 0.1, "pointRadius": 0, "pointHoverRadius": 3}], ensure_ascii=False)};
+ddData[0].backgroundColor = "rgba(192,57,43,0.10)";
+var benchDd = {json.dumps(bench_dd_pts, ensure_ascii=False)};
+if (Object.keys(benchDd).length) {{
+  var bd = ddLabels.map(function (d) {{ return benchDd[d] === undefined ? null : benchDd[d]; }});
+  ddData.push({{label: "基准 {BENCH_CODE}", data: bd, borderColor: "#9aa7b4", backgroundColor: "rgba(154,167,180,0.10)", borderWidth: 1.4, borderDash: [5, 4], fill: true, tension: 0.1, pointRadius: 0, pointHoverRadius: 3}});
+}}
+makeLineChart('cumChart', cumLabels, cumData, {{maxTicks: 10}});
+makeLineChart('ddChart', ddLabels, ddData, {{maxTicks: 10}});
+function filterTrades() {{
+  var q = document.getElementById('tradeFilter').value.toLowerCase();
+  var rows = document.querySelectorAll('#tradeTable tbody tr');
+  rows.forEach(function (r) {{
+    var text = r.innerText.toLowerCase();
+    r.style.display = text.indexOf(q) >= 0 ? '' : 'none';
+  }});
+}}
+"""
+    return page_shell(f"{name} · 策略详情", as_of_all, "index", body, scripts)
+
+
+# ---------------------------------------------------------------------------
+# 页面：总览
+# ---------------------------------------------------------------------------
+
+def strategy_table_html(results: List[Dict[str, Any]], colors: List[str]) -> str:
+    rows = []
+    for i, res in enumerate(results):
+        m = res["metrics"]
+        slug = slug_of(res)
+        pos = res.get("positions", [])
+        if pos:
+            top = max(pos, key=lambda x: x["weight"])
+            pos_txt = f'{esc(top["name"])} {top["weight"]*100:.0f}%'
+            if len(pos) > 1:
+                pos_txt += f' 等 {len(pos)} 只'
+        else:
+            pos_txt = "空仓"
+        rows.append(
+            f'<tr>'
+            f'<td><a href="strategy_{esc(slug)}.html"><b>{esc(res["name"])}</b></a></td>'
+            f'<td class="muted mono nowrap">{start_of(res)[:4]} ~ {as_of_of(res)[:4]}</td>'
+            f'<td class="{cls_of(m["annual_return"])}"><b>{pct(m["annual_return"])}</b></td>'
+            f'<td>{num(m["sharpe"])}</td>'
+            f'<td class="down">{pct(m["max_drawdown"])}</td>'
+            f'<td class="{cls_of(m["total_return"])}">{pct(m["total_return"], 1)}</td>'
+            f'<td>{m["n_rebalance"]}</td>'
+            f'<td style="text-align:left" class="muted">{pos_txt}</td>'
+            f'</tr>'
+        )
+    return f"""
+    <div class="card" id="strategy-table">
+      <div class="card-h"><h2>策略核心指标</h2><span class="hint">按年化收益降序 · 点击策略名查看详情</span></div>
+      <div class="card-b scroll">
+        <table>
+          <thead><tr><th>策略</th><th>区间</th><th>年化</th><th>夏普</th><th>MDD</th><th>累计收益</th><th>交易笔数</th><th style="text-align:left">当前主仓</th></tr></thead>
+          <tbody>{"".join(rows)}</tbody>
+        </table>
+      </div>
+    </div>"""
+
+
+def yearly_matrix_html(results: List[Dict[str, Any]]) -> str:
+    years = sorted({y for r in results for y in r["metrics"]["yearly"]})
+    head = "".join(f"<th>{esc(r['name'])}</th>" for r in results)
+    rows = []
+    for y in years:
+        tds = []
+        for r in results:
+            v = r["metrics"]["yearly"].get(y)
+            if v is None:
+                tds.append('<td class="muted">—</td>')
+            else:
+                tds.append(f'<td class="heat {cls_of(v)}" style="{heat_bg(v)}">{pct(v)}</td>')
+        rows.append(f"<tr><td><b>{y}</b></td>{''.join(tds)}</tr>")
+    # 正收益年数
+    tds = []
+    for r in results:
+        yv = r["metrics"]["yearly"]
+        n_pos = sum(1 for v in yv.values() if v > 0)
+        tds.append(f'<td class="muted">{n_pos}/{len(yv)}</td>')
+    rows.append(f"<tr><td><b>正收益年数</b></td>{''.join(tds)}</tr>")
+    return f"""
+    <div class="card">
+      <div class="card-h"><h2>逐年收益矩阵</h2><span class="hint">红涨绿跌 · 单元格底色深浅表示幅度</span></div>
+      <div class="card-b scroll">
+        <table class="year-table"><thead><tr><th>年份</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>
+      </div>
+    </div>"""
+
+
+def build_index_page(
+    results: List[Dict[str, Any]],
+    status: Optional[Dict[str, Any]],
+) -> str:
+    as_of = max(as_of_of(r) for r in results) if results else now_cn()[:10]
+    colors = [PALETTE[i % len(PALETTE)] for i in range(len(results))]
+
+    # ---- 首屏指标（取自真实回测结果） ----
+    best = max(results, key=lambda r: r["metrics"]["annual_return"]) if results else None
+    best_sharpe = max(results, key=lambda r: r["metrics"]["sharpe"]) if results else None
+    best_dd = max(results, key=lambda r: r["metrics"]["max_drawdown"]) if results else None
+    plus = max(
+        (r for r in results if "v11_plus" in slug_of(r)),
+        key=lambda r: r["metrics"]["annual_return"],
+        default=best,
+    )
+    kpis = [
+        ("年化收益", pct(plus["metrics"]["annual_return"]) if plus else "—",
+         f'旗舰策略 · {esc(plus["name"])}' if plus else "", "up"),
+        ("夏普比率", num(plus["metrics"]["sharpe"]) if plus else "—",
+         f'旗舰策略 · {esc(plus["name"])}' if plus else "", ""),
+        ("最大回撤", pct(plus["metrics"]["max_drawdown"]) if plus else "—",
+         f'旗舰策略 · {esc(plus["name"])}' if plus else "", ""),
+        ("覆盖策略", str(len(results)), f'数据截至 {esc(as_of)}', ""),
+    ]
+    stats_html = "".join(
+        f'<div class="ms"><div class="k">{esc(k)}</div><div class="v {c}">{esc(v)}</div><div class="n">{n}</div></div>'
+        for k, v, n, c in kpis
+    )
+
+    # ---- 状态等（仅一行小字，不展开） ----
+    ok = status.get("ok", True) if status else True
+    upd_txt = ""
+    if status:
+        upd_txt = (
+            f'<span class="dot{"" if ok else " warn"}"></span>'
+            f'{"数据已更新至最新交易日" if ok else "数据更新存在告警"} · {esc(status.get("finished_at") or "")}'
+        )
+
+    # ---- 图表数据（周度降采样） ----
+    cum_series = [(r["name"], cum_points(r["nav"], step=5)) for r in results]
+    labels, cum_ds = align_datasets(cum_series, colors, step=1)
+    dd_series = [(r["name"], dd_points(r["nav"], step=5)) for r in results]
+    _, dd_ds = align_datasets(dd_series, colors, step=1)
+
+    body = f"""
+<div class="masthead">
+  <div class="wrap masthead-in">
+    <div class="eyebrow">Quantitative Research Platform</div>
+    <h1>量化策略研究平台</h1>
+    <p class="lead">覆盖 ETF 趋势轮动、行业轮动与场外基金组合，<b>每日自动更新行情并重跑全部策略</b>。指标、净值曲线与持仓全部由回测结果直接生成，可追溯、可复现。</p>
+    <div class="masthead-cta">
+      <a class="btn primary" href="all.html">查看策略对比</a>
+      <a class="btn ghost" href="#strategy-table">核心策略</a>
+      <a class="btn ghost" href="about.html">联系我们</a>
+    </div>
+    <div class="masthead-stats">{stats_html}</div>
+    <div class="masthead-foot">{upd_txt}<span>·</span><span>数据截至 {esc(as_of)}</span></div>
+  </div>
+</div>
+
+<div class="wrap landing">
+  {strategy_table_html(results, colors)}
+
+  <div class="card flat">
+    <div class="card-h"><h2>累计收益</h2><span class="hint">起点归一为 0% · 周度抽样</span></div>
+    <div class="card-b"><div class="chart-box tall"><canvas id="cumChart"></canvas></div></div>
+  </div>
+
+  <div class="card flat">
+    <div class="card-h"><h2>回撤对比</h2><span class="hint">相对各自历史最高点</span></div>
+    <div class="card-b"><div class="chart-box"><canvas id="ddChart"></canvas></div></div>
+  </div>
+
+  {yearly_matrix_html(results)}
+</div>
+{footer_block(brief=True)}
+"""
+
+    scripts = CHART_HELPERS + f"""
+var labels = {json.dumps(labels)};
+var cumDatasets = {json.dumps(cum_ds, ensure_ascii=False)};
+var ddDatasets = {json.dumps(dd_ds, ensure_ascii=False)};
+ddDatasets.forEach(function (d) {{
+  d.fill = true;
+  d.backgroundColor = d.borderColor + '1a';
+}});
+makeLineChart('cumChart', labels, cumDatasets, {{maxTicks: 10}});
+makeLineChart('ddChart', labels, ddDatasets, {{maxTicks: 10}});
+"""
+    return page_shell("量化策略研究平台", as_of, "index", body, scripts, body_class="landing")
+
+
+# ---------------------------------------------------------------------------
+# 页面：全部策略对比（兼容旧 all.html 入口）
+# ---------------------------------------------------------------------------
+
+def build_all_page(results: List[Dict[str, Any]]) -> str:
+    as_of = max(as_of_of(r) for r in results)
+    colors = [PALETTE[i % len(PALETTE)] for i in range(len(results))]
+
+    cum_series = [(r["name"], cum_points(r["nav"], step=5)) for r in results]
+    labels, cum_ds = align_datasets(cum_series, colors, step=1)
+    dd_series = [(r["name"], dd_points(r["nav"], step=5)) for r in results]
+    _, dd_ds = align_datasets(dd_series, colors, step=1)
+
+    rows = []
+    for res in results:
+        m = res["metrics"]
+        rows.append(
+            f'<tr><td><a href="strategy_{esc(slug_of(res))}.html"><b>{esc(res["name"])}</b></a></td>'
+            f'<td class="mono nowrap muted">{start_of(res)} ~ {as_of_of(res)}</td>'
+            f'<td class="{cls_of(m["annual_return"])}"><b>{pct(m["annual_return"])}</b></td>'
+            f'<td>{pct(m["annual_vol"])}</td><td>{num(m["sharpe"])}</td>'
+            f'<td class="down">{pct(m["max_drawdown"])}</td>'
+            f'<td>{m["n_rebalance"]}</td>'
+            f'<td class="{cls_of(m["total_return"])}">{pct(m["total_return"], 1)}</td></tr>'
+        )
+
+    body = f"""
+<div class="wrap">
+  <div class="crumb"><a href="index.html">总览</a> / 策略对比</div>
+  <div class="hero">
+    <div>
+      <h1>策略综合对比</h1>
+      <div class="sub">全部现役策略的指标、净值与回撤序列对比 · 数据截至 {esc(as_of)}</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>核心指标对比</h2><span class="hint">按年化收益降序</span></div>
+    <div class="card-b scroll">
+      <table>
+        <thead><tr><th>策略</th><th>区间</th><th>年化</th><th>年化波动</th><th>夏普</th><th>MDD</th><th>交易笔数</th><th>累计收益</th></tr></thead>
+        <tbody>{"".join(rows)}</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>累计收益对比</h2><span class="hint">起点归一为 0% · 周度抽样</span></div>
+    <div class="card-b"><div class="chart-box tall"><canvas id="cumChart"></canvas></div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>回撤对比</h2><span class="hint">相对各自历史最高点</span></div>
+    <div class="card-b"><div class="chart-box"><canvas id="ddChart"></canvas></div></div>
+  </div>
+
+  {yearly_matrix_html(results)}
+</div>
+{footer_block()}
+"""
+    scripts = CHART_HELPERS + f"""
+var labels = {json.dumps(labels)};
+var cumDatasets = {json.dumps(cum_ds, ensure_ascii=False)};
+var ddDatasets = {json.dumps(dd_ds, ensure_ascii=False)};
+ddDatasets.forEach(function (d) {{
+  d.fill = true;
+  d.backgroundColor = d.borderColor + '1a';
+}});
+makeLineChart('cumChart', labels, cumDatasets, {{maxTicks: 10}});
+makeLineChart('ddChart', labels, ddDatasets, {{maxTicks: 10}});
+"""
+    return page_shell("策略综合对比", as_of, "all", body, scripts)
+
+
+# ---------------------------------------------------------------------------
+# 页面：关于我们 / 联系方式
+# ---------------------------------------------------------------------------
+
+def _qr_block(qr_path: str, fallback_text: str, label: str) -> str:
+    """二维码区块：优先用真实图片（site/ 下已存在），否则用 JS 按文本生成占位二维码"""
+    if qr_path:
+        p = SITE_DIR / qr_path
+        if p.exists():
+            return f'<div class="qr-box"><img src="{esc(qr_path)}" alt="{esc(label)}"></div>'
+    if fallback_text:
+        return (f'<div class="qr-box" id="qr_{esc(label)}"></div>'
+                f'<p style="font-size:11.5px;color:var(--muted);margin:0">扫码{esc(label)}（自动生成）</p>')
+    return (f'<div class="qr-ph"><b>{esc(label)}</b><span>二维码待上传<br>放入 site/assets/ 并配置 site_config.toml</span></div>')
+
+
+def build_about_page(as_of: str) -> str:
+    brand = _cfg("brand", "name", "量化策略研究平台")
+    en = _cfg("brand", "en", "Quantitative Research Platform")
+    tagline = _cfg("brand", "tagline", "")
+    intro_title = _cfg("intro", "title", "关于我们")
+    intro_desc = _cfg("intro", "desc", "")
+    intro_desc2 = _cfg("intro", "desc2", "")
+
+    email = _cfg("contact", "email", "")
+    wechat = _cfg("contact", "wechat", "")
+    wechat_qr = _cfg("contact", "wechat_qr", "")
+    xe_name = _cfg("xiaoe", "name", "小鹅通店铺")
+    xe_url = _cfg("xiaoe", "url", "")
+    xe_desc = _cfg("xiaoe", "desc", "")
+    xe_qr = _cfg("xiaoe", "qr", "")
+    qq_name = _cfg("qq", "name", "QQ 交流群")
+    qq_group = _cfg("qq", "group", "")
+    qq_desc = _cfg("qq", "desc", "")
+    qq_qr = _cfg("qq", "qr", "")
+    per_qq = _cfg("personal", "qq", "")
+    per_qr = _cfg("personal", "qr", "")
+    per_desc = _cfg("personal", "desc", "商务合作 · 问题反馈 · 策略交流")
+
+    cards: List[str] = []
+
+    if xe_name and (xe_url or xe_qr or xe_desc):
+        qr = _qr_block(xe_qr, xe_url, "访问店铺")
+        url_html = f'<div class="val"><a href="{esc(xe_url)}" target="_blank" rel="noopener">{esc(xe_name)} →</a></div>' if xe_url else f'<div class="val">{esc(xe_name)}</div>'
+        cards.append(f"""
+        <div class="contact-card">
+          <div class="ico">店</div>
+          <h3>小鹅通店铺</h3>
+          {url_html}
+          <p>{esc(xe_desc)}</p>
+          {qr}
+        </div>""")
+
+    if qq_group or qq_qr:
+        qr = _qr_block(qq_qr, "", "QQ群二维码")
+        val = f'<div class="val">群号 {esc(qq_group)}</div>' if qq_group else ''
+        cards.append(f"""
+        <div class="contact-card">
+          <div class="ico">Q</div>
+          <h3>{esc(qq_name)}</h3>
+          {val}
+          <p>{esc(qq_desc)}</p>
+          {qr}
+        </div>""")
+
+    if wechat or email or per_qq:
+        if wechat:
+            qr = _qr_block(wechat_qr, wechat, "添加微信")
+            title = "微信联系"
+            val = f'<div class="val">{esc(wechat)}</div>'
+        else:
+            qr = _qr_block(per_qr, "", "QQ好友二维码") if (per_qr or per_qq) else ""
+            title = "QQ / 邮箱联系"
+            val = f'<div class="val">QQ {esc(per_qq)}</div>' if per_qq else f'<div class="val">{esc(email)}</div>'
+        mail_html = f'<p>邮箱：<a href="mailto:{esc(email)}">{esc(email)}</a></p>' if email else ""
+        cards.append(f"""
+        <div class="contact-card">
+          <div class="ico">{'微' if wechat else '联'}</div>
+          <h3>{esc(title)}</h3>
+          {val}
+          {mail_html}
+          <p>{esc(per_desc)}</p>
+          {qr}
+        </div>""")
+
+    cards_html = "".join(cards) if cards else '<p class="muted">暂未配置联系方式，请在 site_config.toml 中填写。</p>'
+
+    body = f"""
+<div class="masthead">
+  <div class="wrap masthead-in" style="padding-top:96px;padding-bottom:44px">
+    <div class="crumb" style="color:rgba(255,255,255,.5);margin-bottom:14px"><a href="index.html" style="color:rgba(255,255,255,.55)">总览</a> / 关于我们</div>
+    <div class="eyebrow">{esc(en)}</div>
+    <h1 style="font-size:34px;margin:14px 0 12px">{esc(intro_title)}</h1>
+    <p class="lead">{esc(tagline)}</p>
+  </div>
+</div>
+
+<div class="wrap landing">
+  <div class="card flat">
+    <div class="card-h"><h2>{esc(brand)}</h2><span class="hint">About Us</span></div>
+    <div class="card-b">
+      <div class="about-block">
+        <p>{esc(intro_desc)}</p>
+        <p>{esc(intro_desc2)}</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-head"><h2>联系我们</h2><span class="hint" style="color:var(--muted);font-size:12.5px">扫码或点击链接</span></div>
+    <div class="contact-grid">{cards_html}</div>
+  </div>
+
+  <div class="note blue" style="margin-top:22px">
+    商务合作、内容授权或问题反馈，也可直接发邮件至 <a href="mailto:{esc(email)}">{esc(email)}</a>。
+  </div>
+</div>
+{footer_block(brief=True)}
+"""
+
+    # 自动生成二维码（无真实图片时）
+    qr_js = []
+    if wechat and not (wechat_qr and (SITE_DIR / wechat_qr).exists()):
+        qr_js.append(f'new QRCode(document.getElementById("qr_添加微信"), {{text: "weixin://add/{wechat.replace(chr(34), "")}", width: 150, height: 150, correctLevel: QRCode.CorrectLevel.M}});')
+    if xe_url and not (xe_qr and (SITE_DIR / xe_qr).exists()):
+        qr_js.append(f'new QRCode(document.getElementById("qr_访问店铺"), {{text: {json.dumps(xe_url)}, width: 150, height: 150, correctLevel: QRCode.CorrectLevel.M}});')
+
+    scripts = "\n".join(qr_js)
+    return page_shell(f"{brand} · 关于我们", as_of, "about", body, scripts)
+
+
+# ---------------------------------------------------------------------------
+# summary.json
+# ---------------------------------------------------------------------------
+
+def build_summary(results: List[Dict[str, Any]], status: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def ser(res: Dict[str, Any]) -> Dict[str, Any]:
+        m = res["metrics"]
+        return {
+            "slug": slug_of(res),
+            "name": res["name"],
+            "start": start_of(res),
+            "end": as_of_of(res),
+            "freq_note": res.get("freq_note", ""),
+            "annual_return": round(float(m["annual_return"]), 6),
+            "annual_vol": round(float(m["annual_vol"]), 6),
+            "sharpe": round(float(m["sharpe"]), 4),
+            "max_drawdown": round(float(m["max_drawdown"]), 6),
+            "total_return": round(float(m["total_return"]), 6),
+            "n_rebalance": int(m["n_rebalance"]),
+            "yearly": {str(k): round(float(v), 6) for k, v in m["yearly"].items()},
+            "positions": [
+                {"symbol": p["symbol"], "name": p["name"], "weight": round(float(p["weight"]), 4)}
+                for p in sorted(res.get("positions", []), key=lambda x: -x["weight"])
+            ],
+        }
+
+    return {
+        "generated_at": now_cn(),
+        "as_of": max(as_of_of(r) for r in results) if results else "",
+        "update_status": status,
+        "strategies": [ser(r) for r in results],
+    }
+
+
+# ---------------------------------------------------------------------------
+# 主流程
+# ---------------------------------------------------------------------------
+
+def collect_needs() -> Dict[str, List[str]]:
+    all_needs = []
+    for path in sorted(STRATEGIES_DIR.glob("*.toml")):
+        try:
+            cfg = load_strategy_config(path)
+            if _is_futures_strategy(cfg):
+                continue
+            all_needs.append(_collect_extra_data_needs(cfg))
+        except Exception as exc:
+            print(f"[warn] 读取 {path.name} 失败: {exc}")
+    return _merge_needs(all_needs)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="构建量化策略研究看板静态站点")
+    parser.add_argument("--no-data", action="store_true", help="跳过数据下载，只回测并生成站点")
+    parser.add_argument("--start", default="20200101", help="回测起始日期（默认 20200101）")
+    parser.add_argument("--end", default="20991231", help="回测结束日期（默认至今）")
+    args = parser.parse_args()
+
+    SITE_DIR.mkdir(parents=True, exist_ok=True)
+    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    DATA_OUT.mkdir(parents=True, exist_ok=True)
+
+    # 1) 数据增量更新
+    status: Optional[Dict[str, Any]] = None
+    if not args.no_data:
+        print("=" * 60)
+        print("[site] 1/3 增量更新数据")
+        print("=" * 60)
+        needs = collect_needs()
+        status = update_all(needs, start=args.start)
+        if not status.get("ok"):
+            print(f"[site] 数据更新有告警: {status.get('error') or status.get('steps')}")
+
+    # 2) 回测全部策略
+    print("=" * 60)
+    print("[site] 2/3 回测策略")
+    print("=" * 60)
+    results = run_all_strategies(args.start, args.end)
+    if not results:
+        print("[site] 没有策略成功运行，退出")
+        return 1
+    results.sort(key=lambda r: r["metrics"]["annual_return"], reverse=True)
+    for r in results:
+        kind = "signal" if "positions" in r and r.get("_toml_path") and _is_signal_toml(r.get("_toml_path")) else "static"
+        r["_kind"] = "信号轮动" if kind == "signal" else "恒定权重"
+
+    if args.no_data:
+        # 未更新数据时，回显上次的更新状态，方便页面展示
+        if STATUS_FILE.exists():
+            try:
+                status = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                status = None
+
+    # 3) 生成站点
+    print("=" * 60)
+    print("[site] 3/3 生成站点")
+    print("=" * 60)
+
+    colors = [PALETTE[i % len(PALETTE)] for i in range(len(results))]
+    as_of_all = max(as_of_of(r) for r in results)
+
+    written: List[Path] = []
+    for res, color in zip(results, colors):
+        slug = slug_of(res)
+        out = SITE_DIR / f"strategy_{slug}.html"
+        out.write_text(build_strategy_page(res, as_of_all, color), encoding="utf-8")
+        written.append(out)
+
+    index_html = build_index_page(results, status)
+    (SITE_DIR / "index.html").write_text(index_html, encoding="utf-8")
+    (SITE_DIR / "all.html").write_text(build_all_page(results), encoding="utf-8")
+    (SITE_DIR / "about.html").write_text(build_about_page(as_of_all), encoding="utf-8")
+
+    summary = build_summary(results, status)
+    (DATA_OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(f"[site] 已生成 {len(written)} 个策略页 + index.html + all.html + about.html")
+    print(f"[site] 数据截至 {as_of_all}，输出目录: {SITE_DIR}")
+    return 0
+
+
+def _is_signal_toml(path: Any) -> bool:
+    try:
+        cfg = load_strategy_config(Path(path))
+        return "signal" in cfg
+    except Exception:
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(main())

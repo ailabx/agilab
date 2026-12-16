@@ -1,0 +1,425 @@
+{% extends "base.html" %}
+{% block title %}指标选股 - AGI实验室{% endblock %}
+{% block content %}
+
+<div class="row g-3">
+    <!-- 左侧：筛选与排序 -->
+    <div class="col-lg-3">
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-sliders"></i> 筛选条件</span>
+                <div class="d-flex gap-1">
+                    <button class="btn btn-sm btn-outline-secondary" onclick="addCondition()">
+                        <i class="bi bi-plus-lg"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="resetConditions()">
+                        <i class="bi bi-arrow-counterclockwise"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label small text-muted">股票池</label>
+                    <select class="form-select" id="pool-select">
+                        <option value="">全市场</option>
+                    </select>
+                </div>
+                <div id="condition-list">
+                    <!-- 动态插入条件行 -->
+                </div>
+                <div class="text-muted small mt-2" id="condition-hint">
+                    <i class="bi bi-info-circle"></i> 选择字段、运算符并输入阈值。
+                </div>
+                <div class="d-grid mt-3">
+                    <button class="btn btn-primary" id="screen-btn" onclick="runScreen()">
+                        <span class="btn-text"><i class="bi bi-search"></i> 开始选股</span>
+                        <span class="btn-spinner spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><i class="bi bi-sort-down"></i> 排序方式</div>
+            <div class="card-body">
+                <label class="form-label small text-muted">排序字段</label>
+                <select class="form-select mb-2" id="sort-field"></select>
+                <select class="form-select" id="sort-direction">
+                    <option value="asc">升序</option>
+                    <option value="desc" selected>降序</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧：结果表格 -->
+    <div class="col-lg-9">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-table"></i> 选股结果</span>
+                <span class="text-muted small" id="result-count">共 0 条</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover table-sm mb-0" id="result-table">
+                        <thead class="table-light">
+                            <tr id="result-head">
+                                <th>股票代码</th>
+                                <th>股票名称</th>
+                                <th>行业</th>
+                                <th>收盘价</th>
+                                <th>ROE</th>
+                                <th>PE(TTM)</th>
+                                <th>PB</th>
+                                <th>总市值(亿元)</th>
+                                <th>流通市值(亿元)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="result-body">
+                            <tr><td colspan="7" class="text-center text-muted py-4">点击"开始选股"查看结果</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <nav aria-label="Page navigation" class="d-flex justify-content-between align-items-center p-3" id="pagination-area">
+                    <div class="text-muted small" id="pagination-info"></div>
+                    <ul class="pagination mb-0" id="pagination"></ul>
+                </nav>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.condition-row {
+    display: flex;
+    gap: 8px;
+    align-items: end;
+    margin-bottom: 10px;
+}
+.condition-row > * {
+    flex: 1;
+}
+.condition-row .btn-remove {
+    flex: 0 0 auto;
+    margin-bottom: 2px;
+}
+.condition-row .position-relative {
+    position: relative;
+}
+.condition-row .pct-suffix {
+    pointer-events: none;
+    font-size: 0.85rem;
+}
+</style>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let availableFields = [];
+let currentPage = 1;
+let pageSize = 20;
+let currentTotal = 0;
+let lastParams = null;
+
+const fieldMap = {};
+const groupMap = {};
+
+async function init() {
+    try {
+        const [fieldsRes, poolsRes] = await Promise.all([
+            fetch('/api/screen/fields'),
+            fetch('/api/screen/pools'),
+        ]);
+        if (!fieldsRes.ok) {
+            throw new Error('获取字段失败: ' + fieldsRes.status);
+        }
+        availableFields = await fieldsRes.json();
+        availableFields.forEach(f => {
+            fieldMap[f.name] = f;
+            if (!groupMap[f.group]) groupMap[f.group] = [];
+            groupMap[f.group].push(f);
+        });
+        populateFieldSelects();
+
+        // 初始化股票池下拉框
+        let pools = [];
+        if (poolsRes.ok) {
+            pools = (await poolsRes.json()).pools || [];
+        }
+        const poolSel = document.getElementById('pool-select');
+        pools.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.code;
+            opt.textContent = `${p.name} (${p.code})`;
+            poolSel.appendChild(opt);
+        });
+
+        addCondition();
+        setDefaultCondition();
+        loadLatestDate();
+    } catch (e) {
+        console.error(e);
+        alert('初始化失败: ' + e.message);
+    }
+}
+
+window.onerror = function(msg, url, line) {
+    alert('JS 错误: ' + msg + ' (line ' + line + ')');
+};
+
+function groupOptions() {
+    const groups = Object.keys(groupMap).sort();
+    return groups.map(g => {
+        const opts = groupMap[g].map(f => `<option value="${f.name}">${f.display_name}</option>`).join('');
+        return `<optgroup label="${g}">${opts}</optgroup>`;
+    }).join('');
+}
+
+function populateFieldSelects() {
+    const selects = document.querySelectorAll('.field-select');
+    selects.forEach(sel => {
+        sel.innerHTML = groupOptions();
+    });
+
+    const sortSel = document.getElementById('sort-field');
+    sortSel.innerHTML = groupOptions();
+    sortSel.value = 'circ_mv';
+}
+
+async function loadLatestDate() {
+    try {
+        const res = await fetch('/api/summary');
+        const data = await res.json();
+        if (data.latest_date) {
+            document.getElementById('data-date').textContent = `数据日期: ${data.latest_date}`;
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+function addCondition() {
+    const list = document.getElementById('condition-list');
+    const row = document.createElement('div');
+    row.className = 'condition-row';
+    row.innerHTML = `
+        <select class="form-select field-select" onchange="updateValueInput(this)">
+            ${groupOptions()}
+        </select>
+        <select class="form-select op-select">
+            <option value=">">></option>
+            <option value=">=">>=</option>
+            <option value="<"><</option>
+            <option value="<="><=</option>
+            <option value="==">=</option>
+            <option value="!=">!=</option>
+        </select>
+        <div class="position-relative flex-grow-1">
+            <input type="number" class="form-control value-input" placeholder="阈值" step="any" oninput="syncPctDisplay(this)">
+            <span class="position-absolute top-50 end-0 translate-middle-y me-2 text-muted pct-suffix d-none">%</span>
+        </div>
+        <button type="button" class="btn btn-outline-danger btn-sm btn-remove" onclick="this.parentElement.remove()">
+            <i class="bi bi-trash"></i>
+        </button>
+    `;
+    list.appendChild(row);
+    // 初始化当前字段的 % 显示
+    const select = row.querySelector('.field-select');
+    updateValueInput(select);
+}
+
+const PERCENT_FIELDS = new Set(['roe', 'roe_yoy', 'netprofit_yoy', 'revenue_yoy', 'profit_dedt_yoy', 'op_yoy', 'debt_to_assets', 'dv_ratio', 'dv_ttm']);
+
+function updateValueInput(select) {
+    const row = select.closest('.condition-row');
+    const field = select.value;
+    const suffix = row.querySelector('.pct-suffix');
+    const input = row.querySelector('.value-input');
+    if (PERCENT_FIELDS.has(field)) {
+        suffix.classList.remove('d-none');
+        input.placeholder = '如 20 表示 20%';
+    } else {
+        suffix.classList.add('d-none');
+        input.placeholder = '阈值';
+    }
+}
+
+function syncPctDisplay(input) {
+    // 占位，未来可扩展实时格式化
+}
+
+function resetConditions() {
+    document.getElementById('condition-list').innerHTML = '';
+    addCondition();
+}
+
+function setDefaultCondition() {
+    resetConditions();
+    const row = document.querySelector('.condition-row');
+    if (!row) return;
+    const fieldSelect = row.querySelector('.field-select');
+    const opSelect = row.querySelector('.op-select');
+    const valueInput = row.querySelector('.value-input');
+    fieldSelect.value = 'roe';
+    opSelect.value = '>';
+    valueInput.value = '15';
+    updateValueInput(fieldSelect);
+}
+
+function collectConditions() {
+    const rows = document.querySelectorAll('.condition-row');
+    const conditions = [];
+    rows.forEach(row => {
+        const field = row.querySelector('.field-select').value;
+        const op = row.querySelector('.op-select').value;
+        const val = row.querySelector('.value-input').value;
+        if (field && val !== '') {
+            conditions.push({ field, op, value: parseFloat(val) });
+        }
+    });
+    return conditions;
+}
+
+function setLoading(loading) {
+    const btn = document.getElementById('screen-btn');
+    const text = btn.querySelector('.btn-text');
+    const spinner = btn.querySelector('.btn-spinner');
+    if (loading) {
+        btn.disabled = true;
+        text.innerHTML = '<i class="bi bi-search"></i> 选股中...';
+        spinner.classList.remove('d-none');
+    } else {
+        btn.disabled = false;
+        text.innerHTML = '<i class="bi bi-search"></i> 开始选股';
+        spinner.classList.add('d-none');
+    }
+}
+
+async function runScreen(page) {
+    page = page || 1;
+    currentPage = page;
+    const conditions = collectConditions();
+    const sortBy = document.getElementById('sort-field').value;
+    const direction = document.getElementById('sort-direction').value;
+
+    const pool = document.getElementById('pool-select').value;
+
+    lastParams = { conditions, sort_by: sortBy, sort_asc: direction === 'asc', page, page_size: pageSize, pool };
+
+    setLoading(true);
+    try {
+        const res = await fetch('/api/screen', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(lastParams),
+        });
+        const data = await res.json();
+        currentTotal = data.total || 0;
+        renderResults(data);
+    } catch (e) {
+        console.error(e);
+        alert('选股失败: ' + e.message);
+    } finally {
+        setLoading(false);
+    }
+}
+
+function renderResults(data) {
+    const body = document.getElementById('result-body');
+    const info = document.getElementById('result-count');
+
+    if (!data.data || data.data.length === 0) {
+        body.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">暂无符合条件的结果</td></tr>';
+        info.textContent = '共 0 条';
+        document.getElementById('pagination').innerHTML = '';
+        document.getElementById('pagination-info').textContent = '';
+        return;
+    }
+
+    info.textContent = `共 ${data.total} 条`;
+
+    const head = document.getElementById('result-head');
+    const baseCols = ['symbol', 'name', 'industry'];
+    head.innerHTML = baseCols.map(c => `<th>${colName(c)}</th>`).join('') +
+        ['close', 'roe', 'pe_ttm', 'pb', 'total_mv', 'circ_mv'].map(c => `<th>${colName(c)}</th>`).join('');
+
+    body.innerHTML = data.data.map(row => {
+        const symbolLink = `<a href="/dashboard/stock/${esc(row.symbol || '')}" target="_self" class="text-decoration-none">${esc(row.symbol || '')}</a>`;
+        return `<tr>
+            <td>${symbolLink}</td>
+            <td>${esc(row.name || '')}</td>
+            <td>${esc(row.industry || '')}</td>
+            <td>${fmt(row.close, 'close')}</td>
+            <td>${fmt(row.roe, 'roe')}</td>
+            <td>${fmt(row.pe_ttm, 'pe_ttm')}</td>
+            <td>${fmt(row.pb, 'pb')}</td>
+            <td>${fmt(row.total_mv, 'total_mv')}</td>
+            <td>${fmt(row.circ_mv, 'circ_mv')}</td>
+        </tr>`;
+    }).join('');
+
+    updatePagination(data);
+}
+
+function updatePagination(data) {
+    const total = data.total;
+    const totalPages = Math.ceil(total / pageSize);
+    const info = document.getElementById('pagination-info');
+    const start = (data.page - 1) * data.page_size + 1;
+    const end = Math.min(start + data.page_size - 1, total);
+    info.textContent = `显示 ${start}-${end} 条，共 ${total} 条`;
+
+    let html = '';
+    if (totalPages > 1) {
+        html += `<li class="page-item ${data.page === 1 ? 'disabled' : ''}">
+            <a class="page-link" href="#" onclick="runScreen(${data.page - 1});return false;">上一页</a>
+        </li>`;
+        for (let i = 1; i <= totalPages; i++) {
+            if (i === 1 || i === totalPages || Math.abs(i - data.page) <= 2) {
+                html += `<li class="page-item ${i === data.page ? 'active' : ''}">
+                    <a class="page-link" href="#" onclick="runScreen(${i});return false;">${i}</a>
+                </li>`;
+            } else if (Math.abs(i - data.page) === 3) {
+                html += `<li class="page-item disabled"><span class="page-link">...</span></li>`;
+            }
+        }
+        html += `<li class="page-item ${data.page === totalPages ? 'disabled' : ''}">
+            <a class="page-link" href="#" onclick="runScreen(${data.page + 1});return false;">下一页</a>
+        </li>`;
+    }
+    document.getElementById('pagination').innerHTML = html;
+}
+
+function colName(name) {
+    const map = {
+        'symbol': '股票代码', 'name': '股票名称', 'industry': '行业',
+        'close': '收盘价', 'roe': 'ROE(%)', 'pe_ttm': 'PE(TTM)', 'pb': 'PB',
+        'total_mv': '总市值(亿元)', 'circ_mv': '流通市值(亿元)'
+    };
+    return map[name] || name;
+}
+
+function fmt(v, name) {
+    if (v === null || v === undefined || v === '') return '-';
+    const n = Number(v);
+    if (isNaN(n)) return v;
+    // 总市值/流通市值单位是万元，统一换算成亿元并取整
+    if (name === 'total_mv' || name === 'circ_mv') {
+        return Math.round(n / 10000).toLocaleString('zh-CN') + ' 亿';
+    }
+    // 百分比类字段统一显示为 %
+    if (name === 'roe' || name === 'roe_yoy' || name === 'netprofit_yoy' || name === 'revenue_yoy' || name === 'profit_dedt_yoy' || name === 'op_yoy' || name === 'debt_to_assets') {
+        return n.toFixed(2) + '%';
+    }
+    return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+}
+
+function esc(s) {
+    if (s === null || s === undefined) return '';
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+{% endblock %}

@@ -13,6 +13,7 @@ import os
 
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LinearRegression
 
 from utils import calc_metrics
 
@@ -41,6 +42,11 @@ def parse_args():
     parser.add_argument("--risk-free", type=float, default=0.02, help="无风险利率")
     parser.add_argument("--start-date", type=str, default="2020-01-01", help="开始日期")
     parser.add_argument("--end-date", type=str, default="", help="结束日期")
+    parser.add_argument("--rsrs-n", type=int, default=18, help="RSRS 窗口 N")
+    parser.add_argument("--rsrs-m", type=int, default=600, help="RSRS 标准分计算窗口 M")
+    parser.add_argument("--rsrs-buy", type=float, default=0.0, help="RSRS 买入阈值")
+    parser.add_argument("--rsrs-sell", type=float, default=0.0, help="RSRS 卖出阈值")
+    parser.add_argument("--disable-rsrs", action="store_true", help="禁用 RSRS，使用原始 buy/sell rules")
     return parser.parse_args()
 
 
@@ -50,6 +56,57 @@ def load_ohlc(path: str, sym: str) -> pd.DataFrame:
     df = df.sort_values("date").drop_duplicates("date").set_index("date")
     df["symbol"] = sym
     return df
+
+
+def calc_rsrs(prices: pd.DataFrame, n: int = 18, m: int = 600) -> pd.Series:
+    """
+    光大 RSRS 右偏标准分。
+    输入 prices: DataFrame 含 high/low/close（单 symbol），输出与该 prices 同索引的 Series。
+    计算流程参考用户给出的实现：
+      beta[t]  = OLS(high ~ low) 在 [t-n+1, t] 上的斜率
+      R2[t]    = 同窗口回归的 R^2
+      beta_norm[t] = (beta[t] - mean(beta[t-M:t-1])) / std(beta[t-M:t-1])
+      RSRS_R2[t]   = beta_norm[t] * R2[t]
+      beta_right[t] = RSRS_R2[t] * beta[t]
+    """
+    # 需要 high/low 列
+    if "high" not in prices.columns or "low" not in prices.columns:
+        # 如果只有 close，无法计算 RSRS，返回 NaN
+        return pd.Series(np.nan, index=prices.index)
+
+    high = prices["high"].values
+    low = prices["low"].values
+    dates = prices.index
+
+    beta = np.full(len(prices), np.nan)
+    r2 = np.full(len(prices), np.nan)
+
+    for i in range(n - 1, len(prices)):
+        y = high[i - n + 1:i + 1].reshape(-1, 1)
+        x = low[i - n + 1:i + 1].reshape(-1, 1)
+        try:
+            model = LinearRegression().fit(x, y.ravel())
+            beta[i] = model.coef_[0]
+            # R^2 手动计算
+            y_pred = model.predict(x)
+            ss_res = ((y.ravel() - y_pred) ** 2).sum()
+            ss_tot = ((y.ravel() - y.ravel().mean()) ** 2).sum()
+            r2[i] = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+        except Exception:
+            beta[i] = np.nan
+            r2[i] = np.nan
+
+    beta = pd.Series(beta, index=dates)
+    r2 = pd.Series(r2, index=dates)
+
+    # 标准分 beta_norm: 用前一日结束的 M 个 beta 的均值和标准差
+    beta_mean = beta.shift(1).rolling(window=m, min_periods=2).mean()
+    beta_std = beta.shift(1).rolling(window=m, min_periods=2).std()
+    beta_norm = (beta - beta_mean) / beta_std
+
+    rsrs_r2 = beta_norm * r2
+    beta_right = rsrs_r2 * beta
+    return beta_right
 
 
 def calc_trend_score2(prices: pd.Series, period: int) -> pd.Series:
@@ -88,7 +145,7 @@ def cs_zscore(df: pd.DataFrame) -> pd.DataFrame:
     return ((df.T - mean) / std).T
 
 
-def compute_signals_and_score(close, period, ann_factor=252):
+def compute_signals_and_score(close, rsrs_signal, period, rsrs_buy_th, rsrs_sell_th, ann_factor=252):
     """返回：
     - score: cs_zscore(trend_score2(close,20))
     - roc1: close.pct_change(1)
@@ -112,7 +169,15 @@ def compute_signals_and_score(close, period, ann_factor=252):
     signal = pd.DataFrame(np.nan, index=close.index, columns=symbols)
     for s in symbols:
         s_buy = (roc1[s] >= -0.05).astype(float)
+        # 当启用 RSRS 时：RSRS 右偏标准分 > 阈值才允许买入
+        if rsrs_signal is not None and s in rsrs_signal.columns:
+            rsrs_buy = (rsrs_signal[s] > rsrs_buy_th).astype(float)
+            s_buy = ((s_buy > 0) & (rsrs_buy > 0)).astype(float)
+        # 原 sell 条件 +（启用 RSRS 时）RSRS 右偏标准分 < 阈值时直接卖出
         s_sell = ((ts2[s] >= 5) | (ts2[s] <= 0)).astype(float)
+        if rsrs_signal is not None and s in rsrs_signal.columns:
+            rsrs_sell = (rsrs_signal[s] < rsrs_sell_th).astype(float)
+            s_sell = ((s_sell > 0) | (rsrs_sell > 0)).astype(float)
         sig = pd.Series(np.where(s_buy, 1.0, np.nan), index=close.index)
         sig = pd.Series(np.where(s_sell, 0.0, sig), index=close.index)
         sig = sig.ffill().fillna(0)
@@ -309,6 +374,8 @@ def main():
     args = parse_args()
 
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
+    # 收集完整 OHLC，用于后续 RSRS 计算
+    ohlc_frames = []
     close_frames = []
     for s in symbols:
         path = os.path.join(args.data_dir, f"{s}.csv")
@@ -316,7 +383,15 @@ def main():
             print(f"警告：文件不存在 {path}")
             continue
         df = load_ohlc(path, s)
+        ohlc_frames.append(df)
         close_frames.append(df["close"].rename(s))
+
+    # 每只 ETF 用各自的 high/low 计算 RSRS
+    if not args.disable_rsrs:
+        ohlc = {f"{df['symbol'].iloc[0]}": df for df in ohlc_frames}
+        rsrs_signal = pd.DataFrame({s: calc_rsrs(ohlc[s], n=args.rsrs_n, m=args.rsrs_m) for s in ohlc.keys()}, index=ohlc_frames[0].index)
+    else:
+        rsrs_signal = None
 
     close = pd.concat(close_frames, axis=1, sort=True)
     # 交易/市值计算用 ffill（复刻 alphalab 的 _fix_missing_bar），因子计算用 raw close
@@ -324,7 +399,11 @@ def main():
 
     print(f"完整数据区间: {close.index[0].date()} ~ {close.index[-1].date()}")
 
-    score, roc1, signal = compute_signals_and_score(close, args.period)
+    score, roc1, signal = compute_signals_and_score(
+        close, rsrs_signal, args.period,
+        args.rsrs_buy if not args.disable_rsrs else 0.0,
+        args.rsrs_sell if not args.disable_rsrs else 0.0,
+    )
 
     start_dt = pd.to_datetime(args.start_date) if args.start_date else close.index[0]
     end_dt = pd.to_datetime(args.end_date) if args.end_date else close.index[-1]

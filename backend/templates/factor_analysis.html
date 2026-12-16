@@ -5,56 +5,45 @@
 <div class="welcome-section d-flex justify-content-between align-items-center">
     <div>
         <h1>单因子分析</h1>
-        <p>输入因子表达式，快速评估预测能力</p>
+        <p>输入因子表达式或选择预计算因子，评估预测能力</p>
     </div>
 </div>
 
 <!-- 参数面板 -->
-<div class="card">
+<div class="card mb-4">
     <div class="card-header"><i class="bi bi-calculator"></i> 因子配置</div>
     <div class="card-body">
         <div class="row g-3">
             <div class="col-md-6">
-                <label for="expression" class="form-label">因子表达式</label>
-                <input type="text" class="form-control" id="expression" value="STD(close, 20)" placeholder="例如：close / DELAY(close, 20) - 1">
-                <div class="form-text">可用字段: open, high, low, close, vol, amount；常用算子: MA, EMA, STD, DELAY, RANK, CORR 等</div>
-            </div>
-            <div class="col-md-2">
-                <label for="pool" class="form-label">股票池</label>
-                <select class="form-select" id="pool">
-                    <option value="csi300" selected>沪深300</option>
-                    <option value="csi500">中证500</option>
-                    <option value="csi1000">中证1000</option>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label for="horizon" class="form-label">预测周期</label>
-                <select class="form-select" id="horizon">
-                    <option value="5">5日</option>
-                    <option value="10">10日</option>
-                    <option value="20" selected>20日</option>
-                    <option value="60">60日</option>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label for="adjusted" class="form-label">复权方式</label>
-                <select class="form-select" id="adjusted">
-                    <option value="qfq" selected>前复权</option>
-                    <option value="hfq">后复权</option>
-                    <option value="raw">不复权</option>
-                </select>
+                <label for="expression" class="form-label">因子表达式 / 预计算因子名</label>
+                <input type="text" class="form-control" id="expression" value="roe" placeholder="例如：roe, ma_5, close / ts_delay(close, 20) - 1">
+                <div class="form-text">可用预计算因子：roe, ma_5, ret_20 等；表达式字段：open/high/low/close/volume/amount</div>
             </div>
             <div class="col-md-3">
                 <label for="start" class="form-label">开始日期</label>
-                <input type="date" class="form-control" id="start" value="2024-01-01">
+                <input type="date" class="form-control" id="start" value="2023-01-01">
             </div>
             <div class="col-md-3">
                 <label for="end" class="form-label">结束日期（留空为最新）</label>
                 <input type="date" class="form-control" id="end">
             </div>
-            <div class="col-md-6 d-flex align-items-end">
-                <button class="btn btn-primary" id="run-btn" onclick="runAnalysis()">
-                    <i class="bi bi-play-fill"></i> 运行分析
+            <div class="col-md-2">
+                <label for="quantiles" class="form-label">分层数</label>
+                <select class="form-select" id="quantiles">
+                    <option value="5" selected>5层</option>
+                    <option value="10">10层</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label for="pool" class="form-label">股票池</label>
+                <select class="form-select" id="pool">
+                    <option value="">全市场</option>
+                </select>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <button class="btn btn-primary w-100" id="run-btn" onclick="runAnalysis()">
+                    <span class="btn-text"><i class="bi bi-play-fill"></i> 运行分析</span>
+                    <span class="btn-spinner spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
                 </button>
             </div>
         </div>
@@ -64,27 +53,27 @@
 <!-- 指标卡片 -->
 <div class="row g-4 mb-4" id="summary-cards" style="display: none;">
     <div class="col-md-3">
-        <div class="stat-card">
-            <div class="num" id="ic-mean">-</div>
-            <div class="label">IC Mean</div>
+        <div class="card text-center p-3">
+            <div class="h4 mb-1" id="ic-mean">-</div>
+            <div class="text-muted small">IC Mean</div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="stat-card">
-            <div class="num" id="ic-ir">-</div>
-            <div class="label">IC IR</div>
+        <div class="card text-center p-3">
+            <div class="h4 mb-1" id="rank-ic-mean">-</div>
+            <div class="text-muted small">Rank IC Mean</div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="stat-card">
-            <div class="num" id="rank-ic-mean">-</div>
-            <div class="label">Rank IC Mean</div>
+        <div class="card text-center p-3">
+            <div class="h4 mb-1" id="rank-ic-ir">-</div>
+            <div class="text-muted small">Rank IC IR</div>
         </div>
     </div>
     <div class="col-md-3">
-        <div class="stat-card">
-            <div class="num" id="rank-ic-ir">-</div>
-            <div class="label">Rank IC IR</div>
+        <div class="card text-center p-3">
+            <div class="h4 mb-1" id="monotonicity">-</div>
+            <div class="text-muted small">单调性得分</div>
         </div>
     </div>
 </div>
@@ -93,13 +82,13 @@
 <div class="row g-4" id="charts-row" style="display: none;">
     <div class="col-md-8">
         <div class="card">
-            <div class="card-header"><i class="bi bi-graph-line"></i> IC 时序</div>
+            <div class="card-header"><i class="bi bi-graph-line"></i> IC / Rank IC 时序（5日收益）</div>
             <div class="card-body"><canvas id="icChart"></canvas></div>
         </div>
     </div>
     <div class="col-md-4">
         <div class="card">
-            <div class="card-header"><i class="bi bi-bar-chart"></i> 分位数收益</div>
+            <div class="card-header"><i class="bi bi-bar-chart"></i> 分层收益（5日收益）</div>
             <div class="card-body"><canvas id="quantileChart"></canvas></div>
         </div>
     </div>
@@ -132,14 +121,46 @@ function formatPct(v) {
     return (v * 100).toFixed(2) + '%';
 }
 
+function setLoading(loading) {
+    const btn = document.getElementById('run-btn');
+    const text = btn.querySelector('.btn-text');
+    const spinner = btn.querySelector('.btn-spinner');
+    btn.disabled = loading;
+    if (loading) {
+        text.innerHTML = '<i class="bi bi-hourglass-split"></i> 计算中...';
+        spinner.classList.remove('d-none');
+    } else {
+        text.innerHTML = '<i class="bi bi-play-fill"></i> 运行分析';
+        spinner.classList.add('d-none');
+    }
+}
+
+async function init() {
+    try {
+        const res = await fetch('/api/screen/pools');
+        if (!res.ok) return;
+        const pools = (await res.json()).pools || [];
+        const poolSel = document.getElementById('pool');
+        pools.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.code;
+            opt.textContent = `${p.name} (${p.code})`;
+            poolSel.appendChild(opt);
+        });
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', init);
+
 async function runAnalysis() {
     const expression = document.getElementById('expression').value.trim();
-    const pool = document.getElementById('pool').value;
-    const horizon = document.getElementById('horizon').value;
-    const adjusted = document.getElementById('adjusted').value;
     const start = document.getElementById('start').value.replace(/-/g, '');
     const endInput = document.getElementById('end').value;
     const end = endInput ? endInput.replace(/-/g, '') : '';
+    const quantiles = document.getElementById('quantiles').value;
+    const pool = document.getElementById('pool').value;
 
     if (!expression) {
         alert('请输入因子表达式');
@@ -150,13 +171,15 @@ async function runAnalysis() {
     document.getElementById('error').style.display = 'none';
     document.getElementById('summary-cards').style.display = 'none';
     document.getElementById('charts-row').style.display = 'none';
+    setLoading(true);
 
     try {
-        const url = `/api/factor/analyze?expression=${encodeURIComponent(expression)}&pool=${pool}&start=${start}&end=${end}&horizon=${horizon}&adjusted=${adjusted}`;
+        const url = `/api/factor/analyze?expression=${encodeURIComponent(expression)}&start=${start}&end=${end}&quantiles=${quantiles}&pool=${encodeURIComponent(pool)}`;
         const res = await fetch(url);
         const data = await res.json();
 
         document.getElementById('loading').style.display = 'none';
+        setLoading(false);
 
         if (data.error) {
             document.getElementById('error').textContent = data.error + '\n' + (data.traceback || '');
@@ -167,25 +190,35 @@ async function runAnalysis() {
         document.getElementById('summary-cards').style.display = 'flex';
         document.getElementById('charts-row').style.display = 'flex';
 
-        document.getElementById('ic-mean').textContent = data.ic.mean.toFixed(4);
-        document.getElementById('ic-ir').textContent = data.ic.ir.toFixed(4);
-        document.getElementById('rank-ic-mean').textContent = data.rank_ic.mean.toFixed(4);
-        document.getElementById('rank-ic-ir').textContent = data.rank_ic.ir.toFixed(4);
+        // 默认展示 5 日收益周期
+        const p = '5';
+        const icSummary = (data.ic_summary || {})[p] || {};
+        const qSummary = (data.quantile_summary || {})[p] || {};
 
-        renderIcChart(data.ic_series);
-        renderQuantileChart(data.quantile_returns);
+        document.getElementById('ic-mean').textContent = (icSummary.mean_ic !== undefined ? icSummary.mean_ic : '-');
+        document.getElementById('rank-ic-mean').textContent = (icSummary.mean_rank_ic !== undefined ? icSummary.mean_rank_ic : '-');
+        document.getElementById('rank-ic-ir').textContent = (icSummary.rank_icir !== undefined ? icSummary.rank_icir : '-');
+        document.getElementById('monotonicity').textContent = (qSummary.monotonicity_score !== undefined ? qSummary.monotonicity_score : '-');
+
+        renderIcChart(data.daily_ic || [], p);
+        renderQuantileChart(data.quantile_nav || {}, p);
     } catch (e) {
         document.getElementById('loading').style.display = 'none';
+        setLoading(false);
         document.getElementById('error').textContent = e.toString();
         document.getElementById('error').style.display = 'block';
     }
 }
 
-function renderIcChart(series) {
+function renderIcChart(dailyIc, period) {
     const ctx = document.getElementById('icChart').getContext('2d');
     if (icChart) icChart.destroy();
 
-    const labels = series.dates;
+    const filtered = dailyIc.filter(d => String(d.period) === String(period)).sort((a, b) => new Date(a.date) - new Date(b.date));
+    const labels = filtered.map(d => d.date);
+    const ic = filtered.map(d => d.ic);
+    const rankIc = filtered.map(d => d.rank_ic);
+
     icChart = new Chart(ctx, {
         type: 'line',
         data: {
@@ -193,7 +226,7 @@ function renderIcChart(series) {
             datasets: [
                 {
                     label: 'IC',
-                    data: series.ic,
+                    data: ic,
                     borderColor: 'rgba(99, 102, 241, 1)',
                     backgroundColor: 'rgba(99, 102, 241, 0.1)',
                     fill: true,
@@ -202,7 +235,7 @@ function renderIcChart(series) {
                 },
                 {
                     label: 'Rank IC',
-                    data: series.rank_ic,
+                    data: rankIc,
                     borderColor: 'rgba(16, 185, 129, 1)',
                     backgroundColor: 'rgba(16, 185, 129, 0.1)',
                     fill: true,
@@ -223,17 +256,35 @@ function renderIcChart(series) {
     });
 }
 
-function renderQuantileChart(qret) {
+function renderQuantileChart(quantileNav, period) {
     const ctx = document.getElementById('quantileChart').getContext('2d');
     if (quantileChart) quantileChart.destroy();
+
+    const data = quantileNav[period] || [];
+    if (!data.length) {
+        return;
+    }
+
+    // 按 quantile 分组求平均收益
+    const groups = {};
+    data.forEach(d => {
+        const q = d.quantile;
+        if (!groups[q]) groups[q] = [];
+        groups[q].push(d.return);
+    });
+    const labels = Object.keys(groups).sort((a, b) => parseInt(a) - parseInt(b));
+    const values = labels.map(q => {
+        const arr = groups[q];
+        return arr.reduce((a, b) => a + b, 0) / arr.length;
+    });
 
     quantileChart = new Chart(ctx, {
         type: 'bar',
         data: {
-            labels: qret.labels,
+            labels: labels.map(q => 'G' + q),
             datasets: [{
                 label: '平均收益',
-                data: qret.values,
+                data: values,
                 backgroundColor: 'rgba(99, 102, 241, 0.7)'
             }]
         },

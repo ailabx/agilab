@@ -7,7 +7,7 @@
         <h2 class="m-0" id="symbol-title">{{ symbol }}</h2>
         <div class="text-muted mt-1"><span id="stock-name">-</span> · <span id="stock-industry">-</span> · <span id="stock-area">-</span></div>
     </div>
-    <a href="/quant" class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-left"></i> 返回看板</a>
+    <a href="/quant/screen" class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-left"></i> 返回选股</a>
 </div>
 
 <div class="row g-4 mb-4">
@@ -46,9 +46,9 @@
         <span><i class="bi bi-graph-line"></i> 收盘价走势</span>
         <div class="d-flex gap-2 align-items-center">
             <div class="btn-group btn-group-sm" role="group">
-                <button type="button" class="btn btn-outline-primary active" id="adj-qfq" onclick="setAdjusted('qfq')">前复权</button>
+                <button type="button" class="btn btn-outline-primary" id="adj-qfq" onclick="setAdjusted('qfq')">前复权</button>
                 <button type="button" class="btn btn-outline-primary" id="adj-hfq" onclick="setAdjusted('hfq')">后复权</button>
-                <button type="button" class="btn btn-outline-primary" id="adj-raw" onclick="setAdjusted('raw')">不复权</button>
+                <button type="button" class="btn btn-outline-primary active" id="adj-raw" onclick="setAdjusted('raw')">不复权</button>
             </div>
             <div class="btn-group btn-group-sm" role="group">
                 <button type="button" class="btn btn-outline-primary" id="range-1m" onclick="setRange(22, '1m')">近1月</button>
@@ -93,7 +93,7 @@ let allData = null;
 let priceChart = null;
 let volumeChart = null;
 let currentDays = 250;
-let currentAdjusted = 'qfq';
+let currentAdjusted = 'raw';
 
 function formatPct(v) {
     if (v === null || v === undefined) return '-';

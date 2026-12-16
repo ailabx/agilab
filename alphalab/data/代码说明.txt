@@ -1,0 +1,158 @@
+alphalab/data 模块说明
+======================
+
+一、目录职责
+------------
+alphalab/data 是 AlphaLab 的数据基础设施层，负责从 Tushare 获取数据、
+标准化清洗、本地持久化，并对外提供统一的数据读取/查询接口。
+
+二、核心文件与类
+----------------
+
+1. __init__.py
+   - 模块导出入口
+   - 导出: TushareClient, Storage
+
+2. schema.py
+   - 数据契约定义
+   - DAILY_COLUMNS: 日线行情表字段（含估值指标）
+   - SQLITE_SCHEMA: SQLite 元数据表建表语句
+
+3. tushare_client.py
+   - 类: TushareClient
+   - 核心功能: 封装 Tushare Pro API，统一 token 读取、限流控制（最小间隔 0.15s）
+   - 方法:
+       - __init__(token): 初始化客户端
+       - query(api_name, **kwargs): 通用 Tushare 接口查询
+
+4. storage.py
+   - 类: Storage
+   - 核心功能: 本地 SQLite 元数据 + Parquet 行情数据的读写封装
+   - 数据目录: ~/.agilab/datalake
+       - parquet/daily_bars/year={yyyy}.parquet: 日线行情
+       - sqlite/metadata.db: 交易日历、股票基础信息、下载日志
+   - 方法:
+       - insert_trade_cal(df): 写入交易日历
+       - insert_stock_basic(df): 写入股票基础信息
+       - read_trade_cal(): 读取交易日历
+       - read_stock_basic(): 读取股票基础信息
+       - log_download(...): 记录下载日志
+       - save_daily(df, year): 保存年度日线数据（追加去重）
+       - load_daily(year): 读取年度日线数据
+
+5. downloader.py
+   - 类: BaseDownloader（下载主循环骨架：build/update、交易日历刷新、通用行情校验）
+   - 类: Downloader(BaseDownloader)（A 股个股数据下载）
+   - 核心功能: 从 Tushare 下载 A 股基础数据、日线数据、复权因子、估值指标，
+     按日下载全市场数据，按年合并为 Parquet
+   - 方法:
+       - build(start_date, end_date): 构建历史日线数据
+       - update(): 增量更新日线、复权因子、日频估值指标到今天。
+             内部会先刷新交易日历和股票基础信息，再找到本地最新日期，
+             然后补齐从该日期到今天的日线/复权因子/日频指标。
+       - _refresh_trade_cal(): 更新交易日历（个股/ETF 共用）
+       - _refresh_basic(): 下载或更新股票基础信息（子类实现）
+       - _download_one_day(trade_date): 下载单日日线、复权因子、日频估值指标并写入
+       - _validate_bars(df): 通用行情校验（主键唯一、OHLC 包含性、非负、复权因子正值）
+
+5a. etf_downloader.py
+   - 类: ETFDownloader(BaseDownloader)
+   - 核心功能: 从 Tushare 下载场内基金（ETF 等）日线与复权因子，
+     按日全市场合并，按年存 Parquet，存储分区为 etf_bars
+   - 数据接口: fund_basic(market='E') / fund_daily / fund_adj
+   - 裁剪规则: 货币型基金仅保留银华日利 511880.SH（MONEY_ETF_WHITELIST），
+     其余类型（股票型/混合型/债券型/REITs/其他）全部入库；
+     etf_basic 表已含 fund_type 字段，供查询侧筛选
+   - 注意: fund_adj 单次上限 2600 条（当前日频约 1837 条），
+     若场内基金扩容超限需改为按 symbol 分片拉取
+   - 方法:
+       - build(start_date, end_date): 构建历史 ETF 日线（默认从 20100101 起）
+       - update(): 增量更新 ETF 日线到今天
+       - _refresh_basic(): 下载场内基金基础信息，入库时货基按白名单过滤
+       - _merge_daily_adj(): 合并 fund_daily + fund_adj 并过滤货基
+
+6. index_weight.py
+   - 类: IndexWeightStore
+   - 核心功能: 指数成分股权重下载、标准化存储与 Point-in-Time 成员矩阵构建
+   - 数据目录: ~/.agilab/datalake/parquet/index_weight/
+   - 函数:
+       - build_index_membership_matrix(...): 构造 date × symbol 的成分股布尔矩阵
+       - apply_pool_mask(factor, mask): 把非成分股的因子值设为 NaN
+   - 默认跟踪指数: 沪深300、中证500、中证1000、上证50
+
+7. pit_financials.py
+   - 类: PITDataDownloader
+       - 核心功能: 下载 Tushare fina_indicator_vip 财务数据
+       - 方法: download_year(year): 下载某一年全部报告期数据
+   - 类: PITStore
+       - 核心功能: PIT 财务数据本地存储
+       - 方法: save_raw/load_raw/load_all_raw/save_events/load_events
+   - 类: PITSnapshot
+       - 核心功能: PIT 财务截面查询引擎
+       - 方法:
+           - at(cutoff): 返回 cutoff 时刻可见的最新财务截面
+           - at_trade_date(trade_date): 返回某交易日收盘后可用的财务截面
+           - at_trade_dates(trade_dates): 批量返回多个交易日的财务截面
+   - 函数: build_pit_events(years): 构建标准化 PIT 事件表
+
+三、统一入口
+------------
+资产类型统一用 asset 参数区分（定义于 schema.py 的 AssetType），
+取值 "stock"（个股，默认）或 "etf"（场内基金，货基只保留银华日利）。
+
+1. DataBuilderUtils (databuilder_utils.py)
+   - 数据构建统一入口
+   - 封装 Downloader、ETFDownloader、IndexWeightStore、PITDataDownloader、build_pit_events
+   - 核心方法（个股/ETF 同一接口，asset 参数切换）:
+       - build(start_date, end_date=None, asset="stock"): 全量构建历史日线
+       - update(asset="stock"): 增量更新日线到今天
+       - build_all(start_date, end_date, pit_years): 一站式全量构建
+         （日线个股+ETF + 指数成分股 + PIT）
+   - 其余: build_index_weight / download_pit_year / build_pit_events
+
+2. DataQueryUtils (dataquery_utils.py)
+   - 数据查询统一入口
+   - 封装 Storage、IndexWeightStore、PITSnapshot
+   - 核心方法（个股/ETF 同一接口，asset 参数切换）:
+       - load_daily(year, asset="stock"): 读取某年日线
+       - load_daily_range(start, end, symbols=None, asset="stock"):
+         读取日期范围内日线，可过滤标的
+       - read_basic(asset="stock", query=None): 读取基础信息，
+         etf 含 fund_type，支持 pandas query 表达式筛选，
+         如 "fund_type == '股票型'"
+       - read_trade_cal(): 读取交易日历
+   - 其余: load_index_weight / get_index_membership_matrix / pit_at 系列
+
+命令行:
+    python -m alphalab.data.databuilder_utils --build --asset etf --start 20100101
+    python -m alphalab.data.dataquery_utils --daily 2024 --asset etf
+
+四、统一入口说明
+----------------
+
+1. DataBuilderUtils.update(asset)
+   - 增量更新内容包含：日线行情（open/high/low/close/volume/amount）、
+     复权因子（factor）以及日频估值指标（turnover_rate/pe/pb 等 daily_basic 字段，
+     仅个股；ETF 无估值指标）。
+   - 执行流程：刷新元数据 → 找到本地已下载的最新日期 → 从该日期起 build 到今天。
+   - 注意：PIT 财务数据不在这里更新，需要单独调用 DataBuilderUtils.build_pit_events()。
+   - ETF: builder.build('20100101', asset='etf') 全量构建，
+     builder.update(asset='etf') 增量更新；两条链路共用交易日历。
+
+2. 推荐调用方式
+       from alphalab.data import DataBuilderUtils, DataQueryUtils
+       builder = DataBuilderUtils()
+       builder.update()               # 个股 日线/复权因子/日频指标 增量更新
+       builder.update(asset='etf')    # ETF 日线增量更新
+       builder.build_pit_events()     # PIT 财务数据增量更新
+
+       query = DataQueryUtils()
+       df = query.load_daily(2024)               # 查询个股日线
+       df = query.load_daily(2024, asset='etf')  # 查询 ETF 日线
+
+五、旧脚本迁移
+--------------
+scripts/build_data.py  -> 使用 DataBuilderUtils.build(start_date="20100101")
+scripts/update_data.py -> 使用 DataBuilderUtils.update() 与 DataBuilderUtils.build_pit_events()
+（早期版本的 build_daily/update_daily/build_etf/update_etf/load_etf_daily/
+read_stock_basic 等方法已统一为 asset 参数形态）

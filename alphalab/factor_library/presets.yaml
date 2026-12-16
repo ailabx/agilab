@@ -1,0 +1,168 @@
+factors:
+  # 均线
+  - name: ma_5
+    display_name: 5日均线
+    category: 技术
+    sub_category: 均线
+    formula_type: expression
+    formula: ts_mean(close, 5)
+    source: preset
+    dependencies: [close]
+
+  - name: ma_10
+    display_name: 10日均线
+    category: 技术
+    sub_category: 均线
+    formula_type: expression
+    formula: ts_mean(close, 10)
+    source: preset
+    dependencies: [close]
+
+  - name: ma_20
+    display_name: 20日均线
+    category: 技术
+    sub_category: 均线
+    formula_type: expression
+    formula: ts_mean(close, 20)
+    source: preset
+    dependencies: [close]
+
+  - name: ma_60
+    display_name: 60日均线
+    category: 技术
+    sub_category: 均线
+    formula_type: expression
+    formula: ts_mean(close, 60)
+    source: preset
+    dependencies: [close]
+
+  # 收益/反转
+  - name: ret_1
+    display_name: 1日收益率
+    category: 技术
+    sub_category: 收益
+    formula_type: expression
+    formula: ts_return(close, 1)
+    source: preset
+    dependencies: [close]
+
+  - name: ret_5
+    display_name: 5日收益率
+    category: 技术
+    sub_category: 收益
+    formula_type: expression
+    formula: ts_return(close, 5)
+    source: preset
+    dependencies: [close]
+
+  - name: ret_20
+    display_name: 20日收益率
+    category: 技术
+    sub_category: 收益
+    formula_type: expression
+    formula: ts_return(close, 20)
+    source: preset
+    dependencies: [close]
+
+  - name: rev_5
+    display_name: 5日反转
+    category: 技术
+    sub_category: 反转
+    formula_type: expression
+    formula: -ts_return(close, 5)
+    source: preset
+    dependencies: [close]
+
+  - name: rev_20
+    display_name: 20日反转
+    category: 技术
+    sub_category: 反转
+    formula_type: expression
+    formula: -ts_return(close, 20)
+    source: preset
+    dependencies: [close]
+
+  # 波动率
+  - name: volatility_20
+    display_name: 20日波动率
+    category: 技术
+    sub_category: 波动率
+    formula_type: expression
+    formula: ts_std(ts_return(close, 1), 20)
+    source: preset
+    dependencies: [close]
+
+  - name: atr_14
+    display_name: 14日ATR
+    category: 技术
+    sub_category: 波动率
+    formula_type: expression
+    formula: ts_atr(high, low, close, 14)
+    source: preset
+    dependencies: [high, low, close]
+
+  # RSI
+  - name: rsi_14
+    display_name: RSI14
+    category: 技术
+    sub_category: 动量
+    formula_type: expression
+    formula: ts_rsi(close, 14)
+    source: preset
+    dependencies: [close]
+
+  # 成交量
+  - name: turnover_ma_5
+    display_name: 5日平均换手率
+    category: 技术
+    sub_category: 成交量
+    formula_type: expression
+    formula: ts_mean(turnover_rate, 5)
+    source: preset
+    dependencies: [turnover_rate]
+
+  - name: turnover_ma_20
+    display_name: 20日平均换手率
+    category: 技术
+    sub_category: 成交量
+    formula_type: expression
+    formula: ts_mean(turnover_rate, 20)
+    source: preset
+    dependencies: [turnover_rate]
+
+  - name: volume_ma_20
+    display_name: 20日平均成交量
+    category: 技术
+    sub_category: 成交量
+    formula_type: expression
+    formula: ts_mean(volume, 20)
+    source: preset
+    dependencies: [volume]
+
+  # 估值排名
+  - name: pe_ttm_rank
+    display_name: PE_TTM排名
+    category: 排名
+    sub_category: 估值
+    formula_type: expression
+    formula: cs_rank(pe_ttm)
+    source: preset
+    dependencies: [pe_ttm]
+
+  - name: pb_rank
+    display_name: PB排名
+    category: 排名
+    sub_category: 估值
+    formula_type: expression
+    formula: cs_rank(pb)
+    source: preset
+    dependencies: [pb]
+
+  - name: total_mv_rank
+    display_name: 总市值排名
+    category: 排名
+    sub_category: 市值
+    formula_type: expression
+    formula: cs_rank(total_mv)
+    source: preset
+    dependencies: [total_mv]

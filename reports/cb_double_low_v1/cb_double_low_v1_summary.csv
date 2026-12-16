@@ -1,0 +1,12 @@
+,value
+name,cb_double_low_v1
+start_date,2019-01-02 00:00:00
+end_date,2026-11-17 00:00:00
+total_return,1.58
+annual_return,0.13
+annual_volatility,0.15
+max_drawdown,-0.22
+sharpe_ratio,0.93
+annual_return_benchmark,0.03
+trade_count,1108
+total_commission,108721.29

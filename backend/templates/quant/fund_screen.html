@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}场外基金筛选 - AGI实验室{% endblock %}
+{% block content %}
+
+<div class="row g-3">
+    <!-- 左侧：筛选条件 -->
+    <div class="col-lg-3">
+        <div class="card mb-3">
+            <div class="card-header">
+                <span><i class="bi bi-funnel"></i> 筛选条件</span>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label small text-muted">分类</label>
+                    <select class="form-select" id="category-select">
+                        <option value="">全部</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small text-muted">排序指标（倒序）</label>
+                    <select class="form-select" id="sort-select">
+                        <option value="ret_1y">近1年年化</option>
+                        <option value="ret_3y" selected>近3年年化</option>
+                        <option value="ret_5y">近5年年化</option>
+                        <option value="ret_inception">成立至今年化</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small text-muted">显示条数</label>
+                    <select class="form-select" id="limit-select">
+                        <option value="20">20 条</option>
+                        <option value="50" selected>50 条</option>
+                        <option value="100">100 条</option>
+                    </select>
+                </div>
+                <div class="d-grid">
+                    <button class="btn btn-primary" id="screen-btn" onclick="runFundScreen()">
+                        <span class="btn-text"><i class="bi bi-search"></i> 开始筛选</span>
+                        <span class="btn-spinner spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-body text-muted small">
+                <i class="bi bi-info-circle"></i>
+                年化收益按复权净值 (adj_nav) 计算，(末/首)^(365.25/天数)-1；
+                池口径：股票指数 / 债券主动 / A 类份额。
+                <div class="mt-1" id="data-date"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧：结果表格 -->
+    <div class="col-lg-9">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-table"></i> 场外基金筛选结果</span>
+                <span class="text-muted small" id="result-count">共 0 条</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover table-sm mb-0" id="result-table">
+                        <thead class="table-light">
+                            <tr>
+                                <th>代码</th>
+                                <th>名称</th>
+                                <th>分类</th>
+                                <th>类型</th>
+                                <th>近1年年化</th>
+                                <th>近3年年化</th>
+                                <th>近5年年化</th>
+                                <th>成立至今年化</th>
+                            </tr>
+                        </thead>
+                        <tbody id="result-body">
+                            <tr><td colspan="8" class="text-center text-muted py-4">点击"开始筛选"查看结果</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function pctClass(v) {
+    if (v === "" || v === null || v === undefined) return "text-muted";
+    const n = Number(v);
+    if (isNaN(n) || n === 0) return "text-muted";
+    return n > 0 ? "text-danger" : "text-success";
+}
+function fmtPct(v) {
+    if (v === "" || v === null || v === undefined) return "-";
+    const n = Number(v);
+    if (isNaN(n)) return "-";
+    return (n * 100).toFixed(2) + "%";
+}
+
+async function loadCategories() {
+    try {
+        const res = await fetch("/api/fund-screen/categories");
+        const json = await res.json();
+        const sel = document.getElementById("category-select");
+        (json.categories || []).forEach(c => {
+            const opt = document.createElement("option");
+            opt.value = c.code;
+            opt.textContent = `${c.name} (${c.count})`;
+            sel.appendChild(opt);
+        });
+    } catch (e) {
+        console.error("加载分类失败", e);
+    }
+}
+
+async function runFundScreen() {
+    const btn = document.getElementById("screen-btn");
+    btn.disabled = true;
+    btn.querySelector(".btn-text").classList.add("d-none");
+    btn.querySelector(".btn-spinner").classList.remove("d-none");
+    try {
+        const body = {
+            category: document.getElementById("category-select").value || null,
+            sort_by: document.getElementById("sort-select").value,
+            limit: parseInt(document.getElementById("limit-select").value, 10),
+        };
+        const res = await fetch("/api/fund-screen", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        const json = await res.json();
+        if (json.error) {
+            alert("筛选失败: " + json.error);
+            return;
+        }
+        renderResult(json);
+    } catch (e) {
+        alert("请求失败: " + e);
+    } finally {
+        btn.disabled = false;
+        btn.querySelector(".btn-text").classList.remove("d-none");
+        btn.querySelector(".btn-spinner").classList.add("d-none");
+    }
+}
+
+function renderResult(json) {
+    document.getElementById("result-count").textContent = `共 ${json.total} 条`;
+    document.getElementById("data-date").textContent = json.data_date ? `数据截止: ${json.data_date}` : "";
+    const tbody = document.getElementById("result-body");
+    tbody.innerHTML = "";
+    if (!json.data || !json.data.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">无数据（需先运行"场外基金 全量构建"）</td></tr>';
+        return;
+    }
+    json.data.forEach(row => {
+        const tr = document.createElement("tr");
+        tr.style.cursor = "pointer";
+        tr.onclick = () => { window.location.href = `/quant/fund/${row.symbol}`; };
+        tr.innerHTML = `
+            <td class="font-monospace"><a href="/quant/fund/${row.symbol}" onclick="event.stopPropagation()">${row.symbol}</a></td>
+            <td>${row.name || "-"}</td>
+            <td><span class="badge bg-secondary bg-opacity-25 text-dark">${row.category || "-"}</span></td>
+            <td class="text-muted small">${row.invest_type || row.fund_type || "-"}</td>
+            <td class="${pctClass(row.ret_1y)}">${fmtPct(row.ret_1y)}</td>
+            <td class="${pctClass(row.ret_3y)}">${fmtPct(row.ret_3y)}</td>
+            <td class="${pctClass(row.ret_5y)}">${fmtPct(row.ret_5y)}</td>
+            <td class="${pctClass(row.ret_inception)}">${fmtPct(row.ret_inception)}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// 初始化
+loadCategories().then(() => runFundScreen());
+</script>
+{% endblock %}
