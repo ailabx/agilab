@@ -553,15 +553,123 @@ def topbar(as_of: str, active: str = "index") -> str:
 </div>"""
 
 
-def page_shell(title: str, as_of: str, active: str, body: str, scripts: str = "", body_class: str = "") -> str:
+SEO_BASE_DEFAULT = "https://ailabx.github.io/agilab/quant/"
+SEO_KEYS_DEFAULT = (
+    "量化策略,量化回测,ETF轮动,ETF筛选,策略对比,因子研究,净值曲线,回撤分析,"
+    "量化研究平台,RSRS,trend_score,沪深300ETF,510300"
+)
+
+
+def site_url() -> str:
+    """站点绝对根地址（canonical / og:url / sitemap 用），可在 site_config.toml 的 [seo] 覆盖"""
+    base = _cfg("seo", "site_url", SEO_BASE_DEFAULT).strip()
+    return base if base.endswith("/") else base + "/"
+
+
+def seo_keywords(extra: str = "") -> str:
+    base = _cfg("seo", "keywords", SEO_KEYS_DEFAULT)
+    extra = (extra or "").strip()
+    return f"{base},{extra}" if extra else base
+
+
+def _jsonld_script(objs: List[Dict[str, Any]]) -> str:
+    if not objs:
+        return ""
+    payload = json.dumps(objs if len(objs) > 1 else objs[0], ensure_ascii=False, indent=None)
+    payload = payload.replace("</", "<\\/")
+    return f'<script type="application/ld+json">{payload}</script>\n'
+
+
+def seo_head(
+    title: str,
+    desc: str,
+    canonical: str = "",
+    keywords: str = "",
+    og_type: str = "website",
+    crumbs: Optional[List[Tuple[str, str]]] = None,
+    jsonld: Optional[Dict[str, Any]] = None,
+    indexable: bool = True,
+) -> str:
+    """生成 <head> 里的 TDK / canonical / OG / Twitter / JSON-LD"""
+    base = site_url()
+    brand = _cfg("brand", "name", "量化策略研究平台")
+    url = (base + canonical.lstrip("/")) if canonical else base
+    img = base + _cfg("seo", "og_image", "assets/og_cover.png").lstrip("/")
+    desc = " ".join((desc or "").split())[:300]
+    kw = seo_keywords(keywords)
+    lines = [
+        f'<title>{esc(title)}</title>',
+        f'<meta name="description" content="{esc(desc)}">',
+        f'<meta name="keywords" content="{esc(kw)}">',
+        f'<meta name="robots" content="{"index,follow" if indexable else "noindex,nofollow"}">',
+        f'<meta name="author" content="{esc(brand)}">',
+        f'<link rel="canonical" href="{esc(url)}">',
+        '<meta name="theme-color" content="#0b2239">',
+        f'<meta name="applicable-device" content="pc,mobile">',
+        # Open Graph
+        f'<meta property="og:type" content="{esc(og_type)}">',
+        f'<meta property="og:site_name" content="{esc(brand)}">',
+        f'<meta property="og:locale" content="zh_CN">',
+        f'<meta property="og:title" content="{esc(title)}">',
+        f'<meta property="og:description" content="{esc(desc)}">',
+        f'<meta property="og:url" content="{esc(url)}">',
+        f'<meta property="og:image" content="{esc(img)}">',
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        # Twitter Card
+        '<meta name="twitter:card" content="summary_large_image">',
+        f'<meta name="twitter:title" content="{esc(title)}">',
+        f'<meta name="twitter:description" content="{esc(desc)}">',
+        f'<meta name="twitter:image" content="{esc(img)}">',
+        '<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">',
+    ]
+
+    # 结构化数据：页面自身 + 面包屑
+    ld: List[Dict[str, Any]] = []
+    if jsonld:
+        if isinstance(jsonld, list):
+            ld.extend(jsonld)
+        else:
+            ld.append(jsonld)
+    if crumbs:
+        items = []
+        for i, (name, href) in enumerate(crumbs, start=1):
+            it: Dict[str, Any] = {"@type": "ListItem", "position": i, "name": name}
+            if href:
+                it["item"] = base + href.lstrip("/")
+            items.append(it)
+        ld.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": items})
+
+    return ("\n".join(lines) + "\n" + _jsonld_script(ld)).rstrip("\n")
+
+
+def page_shell(
+    title: str,
+    as_of: str,
+    active: str,
+    body: str,
+    scripts: str = "",
+    body_class: str = "",
+    desc: str = "",
+    keywords: str = "",
+    canonical: str = "",
+    og_type: str = "website",
+    crumbs: Optional[List[Tuple[str, str]]] = None,
+    jsonld: Optional[Dict[str, Any]] = None,
+    indexable: bool = True,
+) -> str:
     scripts_block = f"<script>{scripts}</script>" if scripts else ""
     cls = f' class="{body_class}"' if body_class else ""
+    head_extra = seo_head(
+        title=title, desc=desc, canonical=canonical, keywords=keywords,
+        og_type=og_type, crumbs=crumbs, jsonld=jsonld, indexable=indexable,
+    )
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{esc(title)}</title>
+{head_extra}
 <style>{CSS}{POS_EXTRA_CSS}</style>
 <script src="assets/chart.umd.min.js"></script>
 <script src="assets/qrcode.min.js"></script>
@@ -782,7 +890,31 @@ function filterTrades() {{
   }});
 }}
 """
-    return page_shell(f"{name} · 策略详情", as_of_all, "index", body, scripts)
+    st_desc = (
+        f"{name}：回测区间 {start} ~ {as_of}，年化收益 {pct(m['annual_return'])}、"
+        f"夏普 {num(m['sharpe'])}、最大回撤 {pct(m['max_drawdown'])}、累计收益 {pct(m['total_return'], 1)}。"
+        f"含净值曲线、回撤曲线、逐年收益、当前持仓与最近 3 个月调仓记录（数据截至 {as_of}）。"
+    )
+    st_title = f"{name} · 策略详情（年化 {pct(m['annual_return'])}｜回测与持仓） - 量化策略研究平台"
+    st_ld = {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": f"{name} · 策略详情",
+        "description": st_desc,
+        "url": site_url() + f"strategy_{slug}.html",
+        "inLanguage": "zh-CN",
+        "dateModified": f"{as_of}T18:00:00+08:00",
+        "isPartOf": {"@type": "WebSite", "name": _cfg("brand", "name", "量化策略研究平台"), "url": site_url()},
+    }
+    return page_shell(
+        st_title, as_of_all, "index", body, scripts,
+        desc=st_desc,
+        keywords=f"{name},策略详情,回测收益,净值曲线,最大回撤,夏普比率,当前持仓,调仓记录",
+        canonical=f"strategy_{slug}.html",
+        og_type="article",
+        crumbs=[("总览", "index.html"), (name, f"strategy_{slug}.html")],
+        jsonld=st_ld,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -945,7 +1077,45 @@ ddDatasets.forEach(function (d) {{
 makeLineChart('cumChart', labels, cumDatasets, {{maxTicks: 10}});
 makeLineChart('ddChart', labels, ddDatasets, {{maxTicks: 10}});
 """
-    return page_shell("量化策略研究平台", as_of, "index", body, scripts, body_class="landing")
+    brand = _cfg("brand", "name", "量化策略研究平台")
+    idx_desc = (
+        f"{brand}：覆盖 ETF 趋势轮动、行业轮动与场外基金组合的量化回测看板，"
+        f"每日自动更新行情并重跑全部策略（数据截至 {as_of}）。"
+        f"提供策略对比、净值曲线、回撤曲线、逐年收益、当前持仓与调仓记录，指标可追溯、可复现。"
+    )
+    idx_ld = [
+        {
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": brand,
+            "alternateName": _cfg("brand", "en", "Quantitative Research Platform"),
+            "url": site_url(),
+            "description": idx_desc,
+            "inLanguage": "zh-CN",
+            "potentialAction": {
+                "@type": "SearchAction",
+                "target": {"@type": "EntryPoint", "urlTemplate": site_url() + "index.html?q={search_term_string}"},
+                "query-input": "required name=search_term_string",
+            },
+        },
+        {
+            "@context": "https://schema.org",
+            "@type": "Organization",
+            "name": brand,
+            "url": site_url(),
+            "email": _cfg("contact", "email", ""),
+            "description": _cfg("intro", "desc", ""),
+        },
+    ]
+    return page_shell(
+        f"{brand} · 量化回测与策略对比（ETF 轮动 / 因子研究）",
+        as_of, "index", body, scripts, body_class="landing",
+        desc=idx_desc,
+        keywords="量化策略研究平台,ETF轮动策略,ETF筛选,策略回测,净值曲线,回撤,夏普比率,因子研究",
+        canonical="index.html",
+        crumbs=[("总览", "index.html")],
+        jsonld=idx_ld,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1019,7 +1189,27 @@ ddDatasets.forEach(function (d) {{
 makeLineChart('cumChart', labels, cumDatasets, {{maxTicks: 10}});
 makeLineChart('ddChart', labels, ddDatasets, {{maxTicks: 10}});
 """
-    return page_shell("策略综合对比", as_of, "all", body, scripts)
+    all_desc = (
+        f"全部 {len(results)} 个现役量化策略的核心指标对比（按年化收益降序）：年化收益、年化波动、夏普比率、"
+        f"最大回撤、交易笔数与累计收益，并附累计收益曲线、回撤曲线与逐年收益矩阵（数据截至 {as_of}）。"
+    )
+    return page_shell(
+        f"策略综合对比 · {len(results)} 个策略的年化/夏普/回撤与逐年收益 - 量化策略研究平台",
+        as_of, "all", body, scripts,
+        desc=all_desc,
+        keywords="策略对比,策略排名,年化收益,夏普比率,最大回撤,逐年收益,量化策略",
+        canonical="all.html",
+        crumbs=[("总览", "index.html"), ("策略对比", "all.html")],
+        jsonld={
+            "@context": "https://schema.org",
+            "@type": "CollectionPage",
+            "name": "策略综合对比",
+            "description": all_desc,
+            "url": site_url() + "all.html",
+            "inLanguage": "zh-CN",
+            "isPartOf": {"@type": "WebSite", "name": _cfg("brand", "name", "量化策略研究平台"), "url": site_url()},
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1151,7 +1341,33 @@ def build_about_page(as_of: str) -> str:
         qr_js.append(f'new QRCode(document.getElementById("qr_访问店铺"), {{text: {json.dumps(xe_url)}, width: 150, height: 150, correctLevel: QRCode.CorrectLevel.M}});')
 
     scripts = "\n".join(qr_js)
-    return page_shell(f"{brand} · 关于我们", as_of, "about", body, scripts)
+    ab_desc = (
+        f"{intro_desc} {tagline} 联系方式：邮箱 {email}"
+        + (f"，QQ 交流群 {qq_group}" if qq_group else "")
+        + "。"
+    )
+    return page_shell(
+        f"{brand} · 关于我们与联系方式",
+        as_of, "about", body, scripts,
+        desc=ab_desc,
+        keywords="关于我们,联系方式,量化课程,量化交流群,策略交流",
+        canonical="about.html",
+        crumbs=[("总览", "index.html"), ("关于我们", "about.html")],
+        jsonld={
+            "@context": "https://schema.org",
+            "@type": "AboutPage",
+            "name": f"{brand} · 关于我们",
+            "description": ab_desc,
+            "url": site_url() + "about.html",
+            "inLanguage": "zh-CN",
+            "mainEntity": {
+                "@type": "Organization",
+                "name": brand,
+                "email": email,
+                "description": intro_desc,
+            },
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1365,7 +1581,41 @@ def build_screen_etf_page(data: Dict[str, Any], as_of: str) -> str:
   sortBy('cs', -1);
 })();
 """
-    return page_shell("场内 ETF 筛选", as_of, "screen_etf", body, scripts)
+    sc_desc = (
+        f"按 {name} 的标的池与指标口径实时计算的场内 ETF 筛选表（数据截至 {data.get('as_of', as_of)}）："
+        f"排序分 cs_zscore = {data.get('order_by', '')}，给出 trend_score2、rsrs_right、"
+        f"买卖条件满足数、持仓状态与昨日/一周/20日/半年收益，支持表头排序，点击标的查看序列图详情。"
+    )
+    return page_shell(
+        "场内 ETF 筛选 · 按 v11_plus 指标实时排序（trend_score2 / RSRS） - 量化策略研究平台",
+        as_of, "screen_etf", body, scripts,
+        desc=sc_desc,
+        keywords="ETF筛选,场内ETF排名,ETF轮动,RSRS,trend_score2,排序分,ETF收益率,510300",
+        canonical="screen_etf.html",
+        crumbs=[("总览", "index.html"), ("ETF筛选", "screen_etf.html")],
+        jsonld={
+            "@context": "https://schema.org",
+            "@type": "DataFeed",
+            "name": "场内 ETF 筛选排名",
+            "description": sc_desc,
+            "url": site_url() + "screen_etf.html",
+            "inLanguage": "zh-CN",
+            "dataFeedElement": [
+                {
+                    "@type": "DataFeedItem",
+                    "position": r.get("rank"),
+                    "name": f'{r.get("name", "")} {r.get("symbol", "")}'.strip(),
+                    "item": {
+                        "@type": "Thing",
+                        "name": r.get("name", r.get("symbol", "")),
+                        "identifier": r.get("symbol", ""),
+                        "description": f'排序分 {num(r.get("cs"), 2)} · 持仓状态 {"持仓" if r.get("signal") == 1 else "空仓"}',
+                    },
+                }
+                for r in data.get("rows", [])[:10]
+            ],
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1630,12 +1880,157 @@ if (document.getElementById('tsChart')) {{
   makeIndChart('sigChart', '持仓状态', 'rgba(192,57,43,0.8)', sgS, {{fill: true, stepped: true, maxTicks: 10, yMin: 0, yMax: 1}});
 }}
 """
-    return page_shell(f"{name} {symbol} · ETF 详情", as_of_all, "screen_etf", body, scripts)
+    etf_desc = (
+        f"{name}（{symbol}）历史行情序列与指标详情（{start} ~ {end}）：年化收益 {pct(m['annual_return'])}、"
+        f"最大回撤 {pct(m['max_drawdown'])}、夏普 {num(m['sharpe'])}；"
+        f"累计收益与回撤曲线对比基准 {BENCH_CODE}（沪深300ETF），并附 trend_score2 / rsrs_right 指标序列、"
+        f"区间收益与逐年收益。"
+    )
+    etf_ld = {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": f"{name}（{symbol}）· ETF 详情",
+        "description": etf_desc,
+        "url": site_url() + etf_page_name(symbol),
+        "inLanguage": "zh-CN",
+        "dateModified": f"{end}T18:00:00+08:00",
+        "mainEntity": {
+            "@type": "Thing",
+            "name": name,
+            "identifier": symbol,
+            "description": f"{name} 为场内 ETF，{start} 起共 {len(dates)} 个交易日数据，基准对比为 {BENCH_CODE}（沪深300ETF）。",
+        },
+        "isPartOf": {"@type": "WebSite", "name": _cfg("brand", "name", "量化策略研究平台"), "url": site_url()},
+    }
+    return page_shell(
+        f"{name}（{symbol}）· ETF 累计收益/回撤序列对比 {BENCH_CODE} - 量化策略研究平台",
+        as_of_all, "screen_etf", body, scripts,
+        desc=etf_desc,
+        keywords=f"{symbol},{name},ETF详情,累计收益,回撤曲线,trend_score2,RSRS,基准510300",
+        canonical=etf_page_name(symbol),
+        crumbs=[("总览", "index.html"), ("ETF筛选", "screen_etf.html"), (f"{name} {symbol}", etf_page_name(symbol))],
+        jsonld=etf_ld,
+    )
 
 
 # ---------------------------------------------------------------------------
 # summary.json
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# SEO 配套：sitemap.xml / robots.txt / favicon.svg / og_cover.png
+# ---------------------------------------------------------------------------
+
+FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="12" fill="#0b2239"/>
+  <path d="M12 44 L24 30 L34 38 L52 16" fill="none" stroke="#4da3e8" stroke-width="5"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="52" cy="16" r="4.5" fill="#f0c05a"/>
+</svg>
+"""
+
+ROBOTS_TXT = """User-agent: *
+Allow: /
+Disallow: /data/
+
+Sitemap: {base}sitemap.xml
+"""
+
+
+def _write_og_cover() -> bool:
+    """用 Pillow 生成 1200x630 的站点分享封面（无 Pillow 或字体缺失时静默跳过）"""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return False
+    out = SITE_DIR / "assets" / "og_cover.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    W, H = 1200, 630
+    img = Image.new("RGB", (W, H), "#0b2239")
+    d = ImageDraw.Draw(img)
+    # 顶部渐变装饰
+    for y in range(H):
+        t = y / H
+        c = (int(11 + 12 * t), int(34 + 26 * t), int(57 + 46 * t))
+        d.line([(0, y), (W, y)], fill=c)
+    # 网格线
+    for x in range(0, W, 60):
+        d.line([(x, 0), (x, H)], fill=(20, 52, 82), width=1)
+    for y in range(0, H, 60):
+        d.line([(0, y), (W, y)], fill=(20, 52, 82), width=1)
+
+    def font(name: str, size: int):
+        for p in (f"C:/Windows/Fonts/{name}", f"/usr/share/fonts/truetype/{name}"):
+            try:
+                return ImageFont.truetype(p, size)
+            except Exception:
+                continue
+        return ImageFont.load_default()
+
+    f_brand = font("msyhbd.ttc", 66)
+    f_en = font("msyh.ttc", 28)
+    f_desc = font("msyh.ttc", 26)
+    f_small = font("msyh.ttc", 22)
+
+    brand = _cfg("brand", "name", "量化策略研究平台")
+    en = _cfg("brand", "en", "Quantitative Research Platform")
+    tagline = _cfg("brand", "tagline", "可追溯、可复现的量化回测与策略研究")
+
+    d.text((80, 120), brand, font=f_brand, fill=(255, 255, 255))
+    d.text((82, 210), en, font=f_en, fill=(120, 180, 235))
+    d.line([(80, 270), (620, 270)], fill=(77, 163, 232), width=4)
+    d.text((80, 300), tagline, font=f_desc, fill=(206, 220, 235))
+    d.text((80, 352), "ETF 趋势轮动 · RSRS · trend_score · 每日自动更新回测", font=f_small, fill=(150, 172, 196))
+
+    # 右下角迷你走势线
+    pts = [(620, 520), (680, 470), (730, 500), (790, 430), (850, 462),
+           (910, 380), (970, 415), (1030, 330), (1090, 300), (1140, 250)]
+    d.line(pts, fill=(77, 163, 232), width=6, joint="curve")
+    d.ellipse([1132, 242, 1148, 258], fill=(240, 192, 90))
+
+    d.text((80, 540), "ailabx.github.io/agilab/quant", font=f_small, fill=(120, 150, 180))
+    try:
+        img.save(out, "PNG", optimize=True)
+    except Exception:
+        return False
+    return True
+
+
+def write_seo_files(pages: List[str]) -> Dict[str, int]:
+    """写 sitemap.xml、robots.txt、favicon.svg；pages 为除固定入口外的页面文件名"""
+    base = site_url()
+    # 站点固定入口（权重/更新频率单独给）
+    fixed = [
+        ("index.html", "1.0", "daily"),
+        ("all.html", "0.9", "daily"),
+        ("screen_etf.html", "0.9", "daily"),
+        ("about.html", "0.5", "monthly"),
+    ]
+    seen = {p for p, _, _ in fixed}
+    all_pages: List[Tuple[str, str, str]] = list(fixed)
+    for p in pages:
+        if p in seen:
+            continue
+        seen.add(p)
+        prio = "0.8" if p.startswith("strategy_") else "0.6"
+        all_pages.append((p, prio, "daily"))
+    today = now_cn()[:10]
+    xml = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for path, prio, freq in all_pages:
+        xml.append(
+            f'  <url><loc>{esc(base + path)}</loc>'
+            f'<lastmod>{today}</lastmod>'
+            f'<changefreq>{freq}</changefreq>'
+            f'<priority>{prio}</priority></url>'
+        )
+    xml.append("</urlset>")
+    (SITE_DIR / "sitemap.xml").write_text("\n".join(xml) + "\n", encoding="utf-8")
+    (SITE_DIR / "robots.txt").write_text(ROBOTS_TXT.format(base=base), encoding="utf-8")
+    (SITE_DIR / "assets" / "favicon.svg").write_text(FAVICON_SVG, encoding="utf-8")
+    open_ok = _write_og_cover()
+    return {"pages": len(all_pages), "og": int(open_ok)}
+
 
 def build_summary(results: List[Dict[str, Any]], status: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     def ser(res: Dict[str, Any]) -> Dict[str, Any]:
@@ -1751,6 +2146,7 @@ def main() -> int:
     (DATA_OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # ETF 筛选（v11_plus 标的池）：数据在任何环境下都能从本地 CSV 现算，不依赖网络
+    etf_pages: List[str] = []
     try:
         from screen_etf import _json_safe, compute_etf_details, compute_etf_screen
 
@@ -1781,11 +2177,22 @@ def main() -> int:
                 row = dict(row)
                 row["_as_of"] = etf_screen.get("as_of", "")
             html = build_etf_detail_page(item, meta, row, as_of_all)
-            (SITE_DIR / etf_page_name(sym)).write_text(html, encoding="utf-8")
+            page_name = etf_page_name(sym)
+            (SITE_DIR / page_name).write_text(html, encoding="utf-8")
+            etf_pages.append(page_name)
             n_pages += 1
         print(f"[site] 已生成 ETF 详情页 {n_pages} 个（etf_*.html，基准 {BENCH_CODE}）")
     except Exception as exc:
         print(f"[warn] ETF 筛选/详情页生成失败: {exc}")
+
+    # SEO 配套文件：sitemap.xml / robots.txt / favicon.svg / og 封面
+    try:
+        page_list = [p.name for p in written] + etf_pages
+        st = write_seo_files(page_list)
+        print(f"[site] 已生成 sitemap.xml（{st['pages']} 个 URL）/ robots.txt / assets/favicon.svg"
+              + ("/ assets/og_cover.png" if st["og"] else "（未生成 og 封面，缺 Pillow 或字体）"))
+    except Exception as exc:
+        print(f"[warn] SEO 配套文件生成失败: {exc}")
 
     print(f"[site] 已生成 {len(written)} 个策略页 + index.html + all.html + about.html + screen_etf.html")
     print(f"[site] 数据截至 {as_of_all}，输出目录: {SITE_DIR}")

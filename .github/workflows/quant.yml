@@ -92,12 +92,22 @@ jobs:
           cp -r quant/site/. _site/quant/
           printf '%s\n' \
             '<!doctype html>' \
+            '<html lang="zh-CN">' \
+            '<head>' \
             '<meta charset="utf-8">' \
+            '<meta name="robots" content="noindex">' \
             '<meta http-equiv="refresh" content="0; url=./quant/">' \
-            '<title>量化策略研究平台</title>' \
+            '<link rel="canonical" href="https://ailabx.github.io/agilab/quant/">' \
+            '<title>量化策略研究平台 · 量化回测与策略对比</title>' \
+            '<meta name="description" content="覆盖 ETF 趋势轮动、行业轮动与场外基金组合的量化回测看板，每日自动更新行情并重跑全部策略。">' \
+            '</head><body>' \
             '<p><a href="./quant/">量化策略研究平台 →</a></p>' \
             '<script>location.replace("./quant/" + location.search + location.hash)</script>' \
+            '</body></html>' \
             > _site/index.html
+          # 根路径也放 robots.txt / sitemap.xml 指向 /quant/
+          printf 'User-agent: *\nAllow: /\nDisallow: /data/\n\nSitemap: https://ailabx.github.io/agilab/quant/sitemap.xml\n' > _site/robots.txt
+          cp quant/site/sitemap.xml _site/sitemap.xml 2>/dev/null || true
 
       # 4) 发布 _site/ 到 GitHub Pages
       - name: Configure Pages

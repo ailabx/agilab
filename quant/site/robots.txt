@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /data/
+
+Sitemap: https://ailabx.github.io/agilab/quant/sitemap.xml

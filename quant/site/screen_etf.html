@@ -3,7 +3,29 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>场内 ETF 筛选</title>
+<title>场内 ETF 筛选 · 按 v11_plus 指标实时排序（trend_score2 / RSRS） - 量化策略研究平台</title>
+<meta name="description" content="按 v11_plus.toml 的标的池与指标口径实时计算的场内 ETF 筛选表（数据截至 2026-12-16）：排序分 cs_zscore = cs_zscore(trend_score2(close,20))，给出 trend_score2、rsrs_right、买卖条件满足数、持仓状态与昨日/一周/20日/半年收益，支持表头排序，点击标的查看序列图详情。">
+<meta name="keywords" content="量化策略,量化回测,ETF轮动,ETF筛选,策略对比,因子研究,净值曲线,回撤分析,量化研究平台,RSRS,trend_score,沪深300ETF,510300,ETF筛选,场内ETF排名,ETF轮动,RSRS,trend_score2,排序分,ETF收益率,510300">
+<meta name="robots" content="index,follow">
+<meta name="author" content="量化策略研究平台">
+<link rel="canonical" href="https://ailabx.github.io/agilab/quant/screen_etf.html">
+<meta name="theme-color" content="#0b2239">
+<meta name="applicable-device" content="pc,mobile">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="量化策略研究平台">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="场内 ETF 筛选 · 按 v11_plus 指标实时排序（trend_score2 / RSRS） - 量化策略研究平台">
+<meta property="og:description" content="按 v11_plus.toml 的标的池与指标口径实时计算的场内 ETF 筛选表（数据截至 2026-12-16）：排序分 cs_zscore = cs_zscore(trend_score2(close,20))，给出 trend_score2、rsrs_right、买卖条件满足数、持仓状态与昨日/一周/20日/半年收益，支持表头排序，点击标的查看序列图详情。">
+<meta property="og:url" content="https://ailabx.github.io/agilab/quant/screen_etf.html">
+<meta property="og:image" content="https://ailabx.github.io/agilab/quant/assets/og_cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="场内 ETF 筛选 · 按 v11_plus 指标实时排序（trend_score2 / RSRS） - 量化策略研究平台">
+<meta name="twitter:description" content="按 v11_plus.toml 的标的池与指标口径实时计算的场内 ETF 筛选表（数据截至 2026-12-16）：排序分 cs_zscore = cs_zscore(trend_score2(close,20))，给出 trend_score2、rsrs_right、买卖条件满足数、持仓状态与昨日/一周/20日/半年收益，支持表头排序，点击标的查看序列图详情。">
+<meta name="twitter:image" content="https://ailabx.github.io/agilab/quant/assets/og_cover.png">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "DataFeed", "name": "场内 ETF 筛选排名", "description": "按 v11_plus.toml 的标的池与指标口径实时计算的场内 ETF 筛选表（数据截至 2026-12-16）：排序分 cs_zscore = cs_zscore(trend_score2(close,20))，给出 trend_score2、rsrs_right、买卖条件满足数、持仓状态与昨日/一周/20日/半年收益，支持表头排序，点击标的查看序列图详情。", "url": "https://ailabx.github.io/agilab/quant/screen_etf.html", "inLanguage": "zh-CN", "dataFeedElement": [{"@type": "DataFeedItem", "position": 1, "name": "华夏上证科创板50成份ETF 588000.SH", "item": {"@type": "Thing", "name": "华夏上证科创板50成份ETF", "identifier": "588000.SH", "description": "排序分 2.72 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 2, "name": "博时标普500ETF(QDII) 513500.SH", "item": {"@type": "Thing", "name": "博时标普500ETF(QDII)", "identifier": "513500.SH", "description": "排序分 -0.09 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 3, "name": "易方达创业板ETF 159915.SZ", "item": {"@type": "Thing", "name": "易方达创业板ETF", "identifier": "159915.SZ", "description": "排序分 -0.12 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 4, "name": "华夏饲料豆粕期货ETF 159985.SZ", "item": {"@type": "Thing", "name": "华夏饲料豆粕期货ETF", "identifier": "159985.SZ", "description": "排序分 -0.12 · 持仓状态 持仓"}}, {"@type": "DataFeedItem", "position": 5, "name": "华泰柏瑞沪深300ETF 510300.SH", "item": {"@type": "Thing", "name": "华泰柏瑞沪深300ETF", "identifier": "510300.SH", "description": "排序分 -0.12 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 6, "name": "华夏野村日经225ETF(QDII) 513520.SH", "item": {"@type": "Thing", "name": "华夏野村日经225ETF(QDII)", "identifier": "513520.SH", "description": "排序分 -0.16 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 7, "name": "国泰纳斯达克100ETF(QDII) 513100.SH", "item": {"@type": "Thing", "name": "国泰纳斯达克100ETF(QDII)", "identifier": "513100.SH", "description": "排序分 -0.22 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 8, "name": "华安国际龙头(DAX)ETF(QDII) 513030.SH", "item": {"@type": "Thing", "name": "华安国际龙头(DAX)ETF(QDII)", "identifier": "513030.SH", "description": "排序分 -0.25 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 9, "name": "南方原油(QDII-LOF-FOF)-A 501018.SH", "item": {"@type": "Thing", "name": "南方原油(QDII-LOF-FOF)-A", "identifier": "501018.SH", "description": "排序分 -0.64 · 持仓状态 空仓"}}, {"@type": "DataFeedItem", "position": 10, "name": "大成有色金属期货ETF 159980.SZ", "item": {"@type": "Thing", "name": "大成有色金属期货ETF", "identifier": "159980.SZ", "description": "排序分 -1.00 · 持仓状态 空仓"}}]}, {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "总览", "item": "https://ailabx.github.io/agilab/quant/index.html"}, {"@type": "ListItem", "position": 2, "name": "ETF筛选", "item": "https://ailabx.github.io/agilab/quant/screen_etf.html"}]}]</script>
 <style>
 :root {
   --navy: #0b2239;

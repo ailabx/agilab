@@ -41,3 +41,12 @@ group = "720978169"
 desc = "策略交流、问题答疑、更新通知"
 # QQ 群二维码图片（放在 site/assets/ 下，如 assets/qr_qq.png）。这是真实的群二维码截图，需自行上传。
 qr = "assets/qr_qq.png"
+
+# ---- SEO ----
+# 站点绝对根地址（canonical / og:url / sitemap / robots 里的域名），末尾带斜杠
+[seo]
+site_url = "https://ailabx.github.io/agilab/quant/"
+# 分享封面图（默认 assets/og_cover.png，由 build_site.py 自动生成 1200x630）
+og_image = "assets/og_cover.png"
+# 全站通用关键词前缀，页面级 keywords 会追加在后
+keywords = "量化策略,量化回测,ETF轮动,ETF筛选,策略对比,因子研究,净值曲线,回撤分析,量化研究平台,RSRS,trend_score,沪深300ETF,510300"
