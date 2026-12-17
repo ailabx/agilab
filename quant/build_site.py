@@ -1173,6 +1173,13 @@ SCREEN_CSS = """
 .pill.no { background: #f1f4f8; color: var(--muted); }
 .rule-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.9; }
 .rule-list code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; background: #f1f4f8; padding: 1px 5px; border-radius: 3px; }
+.screen-table td.sym a { display: inline-flex; align-items: baseline; gap: 0; color: var(--text); }
+.screen-table td.sym a:hover { text-decoration: none; }
+.screen-table td.sym a:hover b { color: var(--accent); text-decoration: underline; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.chart-box.strip { height: 96px; }
+.mini-h { font-size: 12px; color: var(--muted); margin-bottom: 4px; font-family: "SFMono-Regular", Consolas, monospace; }
+@media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
 """
 
 
@@ -1196,7 +1203,7 @@ def build_screen_etf_page(data: Dict[str, Any], as_of: str) -> str:
         rows_html.append(
             f'<tr class="{sid}" data-sym="{esc(r["symbol"])}">'
             f'<td class="right muted">{r["rank"]}</td>'
-            f'<td class="sym"><span class="code">{esc(r["symbol"])}</span><b>{esc(r["name"])}</b></td>'
+            f'<td class="sym"><a href="{esc(etf_page_name(r["symbol"]))}"><span class="code">{esc(r["symbol"])}</span><b>{esc(r["name"])}</b></a></td>'
             f'<td class="{cls_of(r["cs"])}"><b>{num(r["cs"], 2)}</b></td>'
             f'<td>{num(r["trend_score2"], 3)}</td>'
             f'<td class="{cls_of(r["rsrs_right"])}">{num(r["rsrs_right"], 2)}</td>'
@@ -1213,7 +1220,7 @@ def build_screen_etf_page(data: Dict[str, Any], as_of: str) -> str:
         cash_html = (
             f'<tr class="cash-row">'
             f'<td class="right muted">—</td>'
-            f'<td class="sym"><span class="code">{esc(cash["symbol"])}</span><b>{esc(cash["name"])}</b> '
+            f'<td class="sym"><a href="{esc(etf_page_name(cash["symbol"]))}"><span class="code">{esc(cash["symbol"])}</span><b>{esc(cash["name"])}</b></a> '
             f'<span class="tag">承接腿 · 不参与候选/排序</span></td>'
             f'<td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>'
             f'<td style="text-align:center" class="muted">—</td>'
@@ -1240,7 +1247,7 @@ def build_screen_etf_page(data: Dict[str, Any], as_of: str) -> str:
   <div class="card">
     <div class="card-h">
       <h2>候选标的排名</h2>
-      <span class="hint">默认按 TOML 的 order_by 降序 · 点击表头可切换排序</span>
+      <span class="hint">默认按 TOML 的 order_by 降序 · 点击表头可切换排序 · 点击标的查看详情页（序列图对比 {BENCH_CODE}）</span>
     </div>
     <div class="card-b scroll">
       <table class="screen-table" id="etfTable">
@@ -1362,6 +1369,271 @@ def build_screen_etf_page(data: Dict[str, Any], as_of: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 页面：ETF 详情（序列图 + 基准对比）
+# ---------------------------------------------------------------------------
+
+def etf_page_name(symbol: str) -> str:
+    return f"etf_{symbol.replace('.', '_')}.html"
+
+
+def build_etf_detail_page(
+    item: Dict[str, Any], meta: Dict[str, Any], row: Optional[Dict[str, Any]], as_of_all: str,
+) -> str:
+    """单只 ETF 详情页：累计收益序列（基准 510300.SH）、回撤、TOML 指标序列、逐年收益"""
+    symbol = item["symbol"]
+    name = item.get("name") or symbol
+    start = item.get("start", "")
+    end = item.get("end", as_of_all)
+    m = item["metrics"]
+    bm = item.get("bench_metrics")
+    bench_label = f"{BENCH_NAME} {BENCH_CODE}"
+    tp = int(meta.get("trend_period", 20))
+    rsrs_cfg = meta.get("rsrs", {}) or {}
+    is_cash = item.get("role") == "cash"
+    is_bench_self = symbol == BENCH_CODE
+
+    def _sub(pair: str, diff: Optional[float] = None, pp: bool = True) -> str:
+        if not bm or is_bench_self:
+            return ""
+        txt = f'基准 <b class="muted">{esc(pair)}</b>'
+        if diff is not None:
+            d = f"{diff*100:+.2f}pp" if pp else f"{diff:+.2f}"
+            txt += f' · <b class="{cls_of(diff)}">{d}</b>'
+        return txt
+
+    calmar = m["annual_return"] / abs(m["max_drawdown"]) if m["max_drawdown"] else 0.0
+    b_calmar = (bm["annual_return"] / abs(bm["max_drawdown"])) if (bm and bm["max_drawdown"]) else None
+
+    # 当前状态（来自筛选截面行）
+    status_html = ""
+    if row:
+        hold = int(row.get("signal", 0)) == 1
+        pill = '<span class="pill hold">持仓</span>' if hold else '<span class="pill flat">空仓</span>'
+        buy_pill = (f'<span class="pill ok">{row["buy_count"]}/{row["buy_need"]} 满足</span>'
+                    if row["buy_ok"] else f'<span class="pill no">{row["buy_count"]}/{row["buy_need"]}</span>')
+        sell_pill = (f'<span class="pill ok">{row["sell_count"]}/{row["sell_need"]} 触发</span>'
+                     if row["sell_ok"] else f'<span class="pill no">{row["sell_count"]}/{row["sell_need"]}</span>')
+        status_html = f"""
+  <div class="card">
+    <div class="card-h"><h2>当前截面指标（{esc(row.get("_as_of", end))}）</h2><span class="hint">与 ETF 筛选页同一口径 · 排序分 = {esc(meta.get("order_by", ""))}</span></div>
+    <div class="card-b">
+      <div class="stat-row">
+        <span>状态 {pill}</span>
+        <span>买入条件 {buy_pill}</span>
+        <span>卖出条件 {sell_pill}</span>
+        <span>排名 <b>{row.get("rank", "—")}</b></span>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>排序分 cs_zscore</th><th>trend_score2（{tp} 日）</th><th>rsrs_right（n={rsrs_cfg.get("n", 18)} / m={rsrs_cfg.get("m", 600)}）</th></tr></thead>
+        <tbody><tr>
+          <td class="{cls_of(row.get("cs"))}"><b>{num(row.get("cs"), 2)}</b></td>
+          <td>{num(row.get("trend_score2"), 3)}</td>
+          <td class="{cls_of(row.get("rsrs_right"))}">{num(row.get("rsrs_right"), 2)}</td>
+        </tr></tbody>
+      </table></div>
+    </div>
+  </div>"""
+
+    # 区间收益（ETF vs 基准，同一组窗口）
+    dates = item["dates"]
+    bcum = item.get("bench_cum") or []
+    def _bret(w: int) -> Optional[float]:
+        if len(bcum) > w and bcum[-1] is not None and bcum[-1 - w] is not None:
+            return (1 + bcum[-1]) / (1 + bcum[-1 - w]) - 1.0
+        return None
+    rets = item.get("returns", {})
+    rrows = []
+    for label, key, w in [("昨日", "r1", 1), ("近一周", "r5", 5), ("20 日", "r20", 20), ("近半年", "r120", 120)]:
+        v = rets.get(key)
+        bv = _bret(w)
+        c1 = f'<td class="{cls_of(v)}">{pct(v)}</td>' if v is not None else '<td class="muted">—</td>'
+        c2 = (f'<td class="{cls_of(bv)}">{pct(bv)}</td>' if bv is not None else '<td class="muted">—</td>')
+        c3 = (f'<td class="{cls_of(v - bv)}">{pct(v - bv)}</td>' if (v is not None and bv is not None)
+              else '<td class="muted">—</td>')
+        rrows.append(f'<tr><td><b>{label}</b></td>{c1}{c2}{c3}</tr>')
+    ret_card = f"""
+  <div class="card">
+    <div class="card-h"><h2>区间收益</h2><span class="hint">后复权净值计算，未年化{' · 基准 ' + BENCH_CODE if bm else ''}</span></div>
+    <div class="card-b scroll">
+      <table class="year-table"><thead><tr><th>区间</th><th>{esc(name)}</th><th>基准 {BENCH_CODE}</th><th>超额</th></tr></thead>
+      <tbody>{"".join(rrows)}</tbody></table>
+    </div>
+  </div>"""
+
+    # 逐年收益
+    yrs = sorted(set(m.get("yearly", {}).keys()) | set((bm or {}).get("yearly", {}).keys()))
+    by_yearly = bm.get("yearly", {}) if bm else {}
+    yrows = []
+    for y in yrs:
+        v = m.get("yearly", {}).get(y)
+        bv = by_yearly.get(y)
+        cells = (f'<td class="{cls_of(v)}" style="{heat_bg(v)}">{pct(v)}</td>' if v is not None
+                 else '<td class="muted">—</td>')
+        if bm:
+            cells += (f'<td class="{cls_of(bv)}" style="{heat_bg(bv)}">{pct(bv)}</td>' if bv is not None
+                      else '<td class="muted">—</td>')
+        yrows.append(f'<tr><td><b>{y}</b></td>{cells}</tr>')
+    yhead = '<th>年份</th><th>ETF 收益</th>' + (f'<th>基准 {BENCH_CODE}</th>' if bm else '')
+    yearly_card = f"""
+  <div class="card">
+    <div class="card-h"><h2>逐年收益</h2><span class="hint">单年度区间收益，未年化{' · 基准 ' + BENCH_CODE if bm else ''}</span></div>
+    <div class="card-b scroll">
+      <table class="year-table"><thead><tr>{yhead}</tr></thead><tbody>{"".join(yrows)}</tbody></table>
+    </div>
+  </div>"""
+
+    # KPI
+    kpi_html = "".join([
+        kpi_item("年化收益", pct(m["annual_return"]), cls_of(m["annual_return"]),
+                 sub=_sub(pct(bm["annual_return"]), m["annual_return"] - bm["annual_return"]) if bm else ""),
+        kpi_item("年化波动", pct(m["annual_vol"]),
+                 sub=_sub(pct(bm["annual_vol"])) if bm else ""),
+        kpi_item("夏普比率", num(m["sharpe"]),
+                 sub=_sub(num(bm["sharpe"]), m["sharpe"] - bm["sharpe"], pp=False) if bm else ""),
+        kpi_item("最大回撤", pct(m["max_drawdown"]), "down",
+                 sub=_sub(pct(bm["max_drawdown"]), m["max_drawdown"] - bm["max_drawdown"]) if bm else ""),
+        kpi_item("累计收益", pct(m["total_return"], 1), cls_of(m["total_return"]),
+                 sub=_sub(pct(bm["total_return"], 1), m["total_return"] - bm["total_return"]) if bm else ""),
+        kpi_item("Calmar", num(calmar),
+                 sub=_sub(num(b_calmar), calmar - b_calmar, pp=False) if b_calmar is not None else ""),
+        kpi_item("数据起点", start, small=True),
+        (kpi_item("当前状态", "承接腿", "muted", small=True, sub="资金池 · 不参与候选与信号")
+         if is_cash else
+         kpi_item("当前状态", "持仓" if (row and row.get("signal") == 1) else "空仓",
+                  "up" if (row and row.get("signal") == 1) else "muted", small=True,
+                  sub=f"排名 {row.get('rank', '—')} / {meta.get('_n_rows', len(meta.get('rows', [])))}" if row else "")),
+    ])
+
+    # 指标序列（承接腿不参与信号计算 → 无指标序列，整卡隐藏）
+    tp_series0 = (item.get("series") or {}).get("ts2") or []
+    has_ind = any(v is not None for v in tp_series0)
+    ind_card = ""
+    if has_ind:
+        rsrs_n = rsrs_cfg.get("n", 18)
+        rsrs_m = rsrs_cfg.get("m", 600)
+        ind_card = f"""
+  <div class="card">
+    <div class="card-h"><h2>TOML 指标序列</h2><span class="hint">trend_score2（{tp} 日）与 rsrs_right（n={rsrs_n} / m={rsrs_m}）· 来自 {esc(meta.get("toml", ""))}</span></div>
+    <div class="card-b">
+      <div class="two-col">
+        <div>
+          <div class="mini-h">trend_score2（{tp} 日）</div>
+          <div class="chart-box"><canvas id="tsChart"></canvas></div>
+        </div>
+        <div>
+          <div class="mini-h">rsrs_right</div>
+          <div class="chart-box"><canvas id="rsChart"></canvas></div>
+        </div>
+      </div>
+      <div class="mini-h" style="margin-top:14px">持仓状态（1=持仓 / 0=空仓）</div>
+      <div class="chart-box strip"><canvas id="sigChart"></canvas></div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">
+        持仓状态由 TOML 的买卖规则在历史上逐日推演得到（与回测引擎同一语义：买入条件满足即获资格并保持，卖出信号触发即清仓）。
+      </p>
+    </div>
+  </div>"""
+
+    tag = '<span class="tag">承接腿 · 资金池</span>' if is_cash else (
+        '<span class="tag">基准自身</span>' if is_bench_self else '<span class="tag">ETF 候选</span>')
+
+    body = f"""
+<style>{SCREEN_CSS}</style>
+<div class="wrap">
+  <div class="crumb"><a href="index.html">总览</a> / <a href="screen_etf.html">ETF 筛选</a> / {esc(symbol)}</div>
+  <div class="hero">
+    <div>
+      <h1>{esc(name)} <span class="mono" style="font-size:15px;color:var(--muted);font-weight:500">{esc(symbol)}</span></h1>
+      <div class="sub">数据截至 {esc(end)} · 起点 {esc(start)} · 共 {len(dates)} 个交易日 · 复权净值口径 · 对比基准 {esc(bench_label)}</div>
+    </div>
+    <div>{tag}</div>
+  </div>
+
+  <div class="kpis">{kpi_html}</div>
+
+  <div class="card">
+    <div class="card-h"><h2>累计收益曲线</h2><span class="hint">{esc(start)} 起，起点归一为 0% · 虚线为基准 {BENCH_CODE}（沪深300ETF）{' · 本标的即基准' if is_bench_self else ''}</span></div>
+    <div class="card-b"><div class="chart-box tall"><canvas id="cumChart"></canvas></div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>回撤曲线</h2><span class="hint">相对历史最高点的回撤幅度 · 含基准 {BENCH_CODE}</span></div>
+    <div class="card-b"><div class="chart-box"><canvas id="ddChart"></canvas></div></div>
+  </div>
+
+  {ind_card}
+
+  {status_html}
+
+  {ret_card}
+
+  {yearly_card}
+</div>
+{footer_block(brief=True)}
+"""
+
+    tp_series = (item.get("series") or {}).get("ts2") or []
+    rs_series = (item.get("series") or {}).get("rsrs") or []
+    sg_series = (item.get("series") or {}).get("sig") or []
+
+    scripts = CHART_HELPERS + f"""
+var labels = {json.dumps(dates)};
+var etfCum = {json.dumps(item.get("cum") or [])};
+var benchCum = {json.dumps(bcum if bm else [])};
+var etfDd = {json.dumps(item.get("dd") or [])};
+var benchDd = {json.dumps(item.get("bench_dd") or [])};
+var etfColor = "{'#0b6e8f' if is_cash else ('#b98b2e' if is_bench_self else '#1f6fb2')}";
+
+var cumData = [{{label: "{esc(name)}", data: etfCum, borderColor: etfColor, backgroundColor: etfColor,
+  borderWidth: 1.8, fill: false, tension: 0.1, pointRadius: 0, pointHoverRadius: 3}}];
+if (!{str(is_bench_self).lower()} && benchCum.length) {{
+  cumData.push({{label: "基准 {BENCH_CODE}", data: benchCum, borderColor: "#9aa7b4", backgroundColor: "#9aa7b4",
+    borderWidth: 1.5, borderDash: [5, 4], fill: false, tension: 0.1, pointRadius: 0, pointHoverRadius: 3}});
+}}
+makeLineChart('cumChart', labels, cumData, {{maxTicks: 10}});
+
+var ddData = [{{label: "回撤", data: etfDd, borderColor: "#c0392b", backgroundColor: "rgba(192,57,43,0.10)",
+  borderWidth: 1.5, fill: true, tension: 0.1, pointRadius: 0, pointHoverRadius: 3}}];
+if (!{str(is_bench_self).lower()} && benchDd.length) {{
+  ddData.push({{label: "基准 {BENCH_CODE}", data: benchDd, borderColor: "#9aa7b4", backgroundColor: "rgba(154,167,180,0.10)",
+    borderWidth: 1.4, borderDash: [5, 4], fill: true, tension: 0.1, pointRadius: 0, pointHoverRadius: 3}});
+}}
+makeLineChart('ddChart', labels, ddData, {{maxTicks: 10}});
+
+function makeIndChart(canvasId, name, color, data, opts) {{
+  var el = document.getElementById(canvasId);
+  if (!el) return null;
+  opts = opts || {{}};
+  var ds = [{{label: name, data: data, borderColor: color, backgroundColor: color, borderWidth: 1.3,
+    fill: opts.fill || false, tension: 0.1, pointRadius: 0, pointHoverRadius: 3, spanGaps: true, stepped: opts.stepped || false}}];
+  return new Chart(el, {{
+    type: 'line',
+    data: {{ labels: labels, datasets: ds }},
+    options: {{
+      responsive: true, maintainAspectRatio: false,
+      interaction: {{ mode: 'index', intersect: false }},
+      plugins: {{ legend: {{ display: false }},
+        tooltip: {{ callbacks: {{ label: function (ctx) {{ var v = ctx.parsed.y; return ctx.dataset.label + ': ' + (v === null || v === undefined ? '—' : (+v).toFixed(3)); }} }} }} }},
+      scales: {{
+        x: {{ ticks: {{ maxRotation: 0, autoSkip: true, maxTicksLimit: opts.maxTicks || 6, font: {{ size: 10 }} }}, grid: {{ display: false }} }},
+        y: {{ grid: {{ color: '#eef1f5' }}, ticks: {{ font: {{ size: 10 }} }}, suggestedMin: opts.yMin, suggestedMax: opts.yMax }}
+      }}
+    }}
+  }});
+}}
+
+var tpS = {json.dumps(tp_series)};
+var rsS = {json.dumps(rs_series)};
+var sgS = {json.dumps(sg_series)};
+if (document.getElementById('tsChart')) {{
+  makeIndChart('tsChart', 'trend_score2', '#1f6fb2', tpS, {{}});
+  makeIndChart('rsChart', 'rsrs_right', '#b98b2e', rsS, {{}});
+  makeIndChart('sigChart', '持仓状态', 'rgba(192,57,43,0.8)', sgS, {{fill: true, stepped: true, maxTicks: 10, yMin: 0, yMax: 1}});
+}}
+"""
+    return page_shell(f"{name} {symbol} · ETF 详情", as_of_all, "screen_etf", body, scripts)
+
+
+# ---------------------------------------------------------------------------
 # summary.json
 # ---------------------------------------------------------------------------
 
@@ -1480,7 +1752,7 @@ def main() -> int:
 
     # ETF 筛选（v11_plus 标的池）：数据在任何环境下都能从本地 CSV 现算，不依赖网络
     try:
-        from screen_etf import compute_etf_screen
+        from screen_etf import _json_safe, compute_etf_details, compute_etf_screen
 
         etf_screen = compute_etf_screen()
         (DATA_OUT / "screen_etf.json").write_text(
@@ -1488,8 +1760,32 @@ def main() -> int:
         (SITE_DIR / "screen_etf.html").write_text(
             build_screen_etf_page(etf_screen, as_of_all), encoding="utf-8")
         print(f"[site] 已生成 ETF 筛选页 screen_etf.html（{len(etf_screen.get('rows', []))} 只候选，截至 {etf_screen.get('as_of')}）")
+
+        # ETF 详情页：每只候选 + 承接腿各一页
+        row_by_sym = {r["symbol"]: r for r in etf_screen.get("rows", [])}
+        if etf_screen.get("cash"):
+            row_by_sym.setdefault(etf_screen["cash"]["symbol"], None)
+        detail = _json_safe(compute_etf_details())
+        meta = {
+            "toml": etf_screen.get("toml", ""),
+            "strategy_name": etf_screen.get("strategy_name", ""),
+            "order_by": etf_screen.get("order_by", ""),
+            "trend_period": etf_screen.get("trend_period", 20),
+            "rsrs": etf_screen.get("rsrs", {}),
+            "_n_rows": len(etf_screen.get("rows", [])),
+        }
+        n_pages = 0
+        for sym, item in detail.get("items", {}).items():
+            row = row_by_sym.get(sym)
+            if row is not None:
+                row = dict(row)
+                row["_as_of"] = etf_screen.get("as_of", "")
+            html = build_etf_detail_page(item, meta, row, as_of_all)
+            (SITE_DIR / etf_page_name(sym)).write_text(html, encoding="utf-8")
+            n_pages += 1
+        print(f"[site] 已生成 ETF 详情页 {n_pages} 个（etf_*.html，基准 {BENCH_CODE}）")
     except Exception as exc:
-        print(f"[warn] ETF 筛选页生成失败: {exc}")
+        print(f"[warn] ETF 筛选/详情页生成失败: {exc}")
 
     print(f"[site] 已生成 {len(written)} 个策略页 + index.html + all.html + about.html + screen_etf.html")
     print(f"[site] 数据截至 {as_of_all}，输出目录: {SITE_DIR}")

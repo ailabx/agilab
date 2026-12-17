@@ -20,11 +20,19 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from engine import STRATEGIES_DIR, load_bars, load_strategy_config
-from indicators import FactorEvaluator, stateful_signal
+from engine import DATA_DIR, STRATEGIES_DIR, load_bars, load_strategy_config
+from indicators import FactorEvaluator, calc_metrics, stateful_signal
 from tushare_utils import BENCHMARK_OF_UNIVERSE, ETF_POOL
 
 TOML_PATH = STRATEGIES_DIR / "v11_plus.toml"
+BENCHMARK = "510300.SH"
+
+
+def dd_points(nav: pd.Series) -> List[List[Any]]:
+    """回撤序列：相对历史最高点的回撤幅度（负数或 0）"""
+    cm = nav.cummax()
+    return [[d.strftime("%Y-%m-%d"), round(float(v / cm.loc[d]) - 1.0, 5)]
+            for d, v in nav.items()]
 
 # 收益区间（交易日）
 RET_WINDOWS: List[Tuple[str, int]] = [
@@ -47,6 +55,22 @@ def _trend_period(signal: Dict[str, Any], default: int = 20) -> int:
     return default
 
 
+def _json_safe(obj: Any) -> Any:
+    """把 numpy / pandas 标量、NaN 转成可 JSON 序列化的原生类型"""
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating, float)):
+        f = float(obj)
+        return None if (np.isnan(f) or np.isinf(f)) else round(f, 6)
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    return obj
+
+
 def _last_num(x: pd.Series, symbol: str) -> Optional[float]:
     try:
         v = x.get(symbol)
@@ -60,12 +84,12 @@ def _last_num(x: pd.Series, symbol: str) -> Optional[float]:
         return None
 
 
-def compute_etf_screen(
+def _compute_core(
     toml_path: Path = TOML_PATH,
     start: str = "20200101",
     end: str = "20991231",
-) -> Dict[str, Any]:
-    """按 v11_plus.toml 计算 ETF 筛选表（最后交易日的截面）"""
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """返回 (筛选截面 dict, 全历史矩阵 dict)，供筛选页与 ETF 详情页复用"""
     cfg = load_strategy_config(toml_path)
     universe: List[str] = list(cfg["universe"]["symbols"])
     signal: Dict[str, Any] = cfg["signal"]
@@ -147,7 +171,7 @@ def compute_etf_screen(
             "trend_score2": _last_num(ts2.loc[last], s),
             "rsrs_right": _last_num(rsrs.loc[last], s),
             "signal": int(sig.loc[last, s]) if s in sig.columns else 0,
-            "buy_count": int(sig.loc[last, s]) if False else int(buy_cnt.loc[last, s]),
+            "buy_count": int(buy_cnt.loc[last, s]),
             "buy_need": buy_at_least,
             "buy_ok": bool(buy_ok.loc[last, s]),
             "sell_count": int(sell_cnt.loc[last, s]),
@@ -179,7 +203,7 @@ def compute_etf_screen(
             "r1": _cr(1), "r5": _cr(5), "r20": _cr(20), "r120": _cr(120),
         }
 
-    return {
+    screen = {
         "as_of": last.strftime("%Y-%m-%d"),
         "toml": toml_path.name,
         "strategy_name": cfg.get("name", ""),
@@ -197,6 +221,133 @@ def compute_etf_screen(
         "benchmark": cfg.get("backtest", {}).get("benchmark", BENCHMARK_OF_UNIVERSE),
         "rows": rows,
         "cash": cash_row,
+    }
+    hist = {
+        "close_all": close_all,      # 含承接腿，后复权收盘
+        "order_mat": order_mat,      # cs_zscore(trend_score2)
+        "ts2": ts2,                  # trend_score2 原值
+        "rsrs": rsrs,                # rsrs_right
+        "sig": sig,                  # 1=持仓状态
+    }
+    return screen, hist
+
+
+def compute_etf_screen(
+    toml_path: Path = TOML_PATH,
+    start: str = "20200101",
+    end: str = "20991231",
+) -> Dict[str, Any]:
+    """按 v11_plus.toml 计算 ETF 筛选表（最后交易日的截面）"""
+    screen, _ = _compute_core(toml_path, start, end)
+    return screen
+
+
+def compute_etf_details(
+    toml_path: Path = TOML_PATH,
+    start: str = "20200101",
+    end: str = "20991231",
+) -> Dict[str, Any]:
+    """每只候选（含承接腿）的详情序列数据，供 ETF 详情页使用
+
+    返回 {"as_of": str, "benchmark": "510300.SH", "items": {symbol: {...}}}
+    每个 item 字段：
+      symbol/name/role 基础信息
+      dates   : 该 ETF 有数据的起始日（上市日或数据起点）
+      nav     : 后复权净值序列（起点=1）  [仅 ETF 自身]
+      cum     : 累计收益率序列（=nav-1）  as [[date, value], ...] 步长压缩
+      dd      : 回撤序列                    as [[date, value], ...]
+      bench_nav/bench_cum/bench_dd : 基准 510300.SH 与 ETF 同区间的序列
+      metrics / bench_metrics      : calc_metrics 结果（含 yearly）
+      series  : {"cs": [...], "ts2": [...], "rsrs": [...], "sig": [...]} 指标时间序列
+    """
+    screen, hist = _compute_core(toml_path, start, end)
+    close_all: pd.DataFrame = hist["close_all"]
+    order_mat: pd.DataFrame = hist["order_mat"]
+    ts2: pd.DataFrame = hist["ts2"]
+    rsrs: pd.DataFrame = hist["rsrs"]
+    sig: pd.DataFrame = hist["sig"]
+
+    bench_path = DATA_DIR / f"{BENCHMARK}.csv"
+    bench = pd.read_csv(bench_path, parse_dates=["date"]).set_index("date")["adj_close"].sort_index()
+
+    symbols_all = list(close_all.columns)
+    items: Dict[str, Any] = {}
+    for s in symbols_all:
+        ser = close_all[s].dropna()
+        if ser.empty:
+            continue
+        s0, s1 = ser.index[0], ser.index[-1]
+        nav = ser / ser.iloc[0]
+        dates = [d.strftime("%Y-%m-%d") for d in ser.index]
+
+        b = bench[(bench.index >= s0) & (bench.index <= s1)]
+        b_nav = (b / b.iloc[0]) if not b.empty else pd.Series(dtype=float)
+
+        # 与基准同日期轴（基准缺失日以 null 表示），按 dates 顺序给出并行数组
+        b_al = b.reindex(ser.index).ffill() if not b.empty else pd.Series(index=ser.index, dtype=float)
+        if b_al.notna().any():
+            first_ok = b_al.first_valid_index()
+            b_al = b_al.loc[first_ok:]
+            b_al = b_al / b_al.iloc[0]
+            b_cum = [None if pd.isna(b_al.get(d)) else round(float(b_al.get(d)) - 1.0, 5) for d in ser.index]
+            bcm = b_al.cummax()
+            b_dd = [None if pd.isna(b_al.get(d)) else round(float(b_al.get(d) / bcm.get(d)) - 1.0, 5)
+                    for d in ser.index]
+            b_metrics = calc_metrics(b_al.dropna(), 0)
+        else:
+            b_cum, b_dd, b_metrics = None, None, None
+
+        role = "cash" if s == screen.get("cash_symbol") else "candidate"
+
+        # 指标时间序列：与 dates 并行，NaN → null
+        def _line(mat: pd.DataFrame) -> List[Any]:
+            if mat is None or s not in mat.columns:
+                return [None] * len(ser)
+            col = mat[s].reindex(ser.index)
+            return [None if pd.isna(v) else round(float(v), 4) for v in col]
+
+        # 多档区间收益
+        def _ret(w: int) -> Optional[float]:
+            if len(ser) > w:
+                return round(float(ser.iloc[-1] / ser.iloc[-1 - w] - 1.0), 6)
+            return None
+
+        items[s] = {
+            "symbol": s,
+            "name": ETF_POOL.get(s, ""),
+            "role": role,
+            "start": s0.strftime("%Y-%m-%d"),
+            "end": s1.strftime("%Y-%m-%d"),
+            "dates": dates,
+            "cum": [round(float(v) - 1.0, 5) for v in nav],
+            "dd": [p[1] for p in dd_points(nav)],
+            "bench_cum": b_cum,
+            "bench_dd": b_dd,
+            "returns": {"r1": _ret(1), "r5": _ret(5), "r20": _ret(20), "r120": _ret(120)},
+            "metrics": calc_metrics(nav, 0),
+            "bench_metrics": b_metrics,
+            "series": {
+                "cs": _line(order_mat),
+                "ts2": _line(ts2),
+                "rsrs": _line(rsrs),
+                "sig": ([int(sig.loc[d, s]) for d in ser.index]
+                        if (sig is not None and s in sig.columns) else []),
+            },
+        }
+
+    return {
+        "as_of": screen["as_of"],
+        "toml": screen["toml"],
+        "strategy_name": screen["strategy_name"],
+        "benchmark": screen.get("benchmark") or BENCHMARK,
+        "trend_period": screen.get("trend_period", 20),
+        "rsrs": screen.get("rsrs", {}),
+        "buy_rules": screen.get("buy_rules", []),
+        "sell_rules": screen.get("sell_rules", []),
+        "buy_at_least_count": screen.get("buy_at_least_count", 2),
+        "sell_at_least_count": screen.get("sell_at_least_count", 1),
+        "order_by": screen.get("order_by", ""),
+        "items": items,
     }
 
 
