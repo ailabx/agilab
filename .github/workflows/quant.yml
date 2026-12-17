@@ -4,6 +4,11 @@ on:
   schedule:
     # 每个工作日 10:00 UTC = 北京 18:00（A股收盘、Tushare 日线数据落库之后）
     - cron: "0 10 * * 1-5"
+  # 本地构建后推送 quant/site/ 时也自动重新发布 Pages
+  # （工作流自身的回写提交只动 quant/data、quant/state，不会造成循环触发）
+  push:
+    paths:
+      - "quant/site/**"
   workflow_dispatch:
     inputs:
       skip_data:
