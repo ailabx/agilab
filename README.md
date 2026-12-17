@@ -2,7 +2,7 @@
 
 将前沿 AI 技术落地为真实生产力：量化投资・多智能体・科研自动化
 
-Official Website: http://www.ailabx.com/
+Official Website: https://ailabx.github.io/agilab/quant/
 
 AgiLab 是一个面向开发者的 AI 落地实验室。我们不追概念、不炒名词，只做一件事：把前沿 AI 技术变成能跑、能赚钱、能提效的真实系统。
 
