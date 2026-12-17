@@ -49,7 +49,8 @@ jobs:
       - name: Update data & build site
         working-directory: quant
         env:
-          TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+          # 兼容多种命名/位置：Secret 或 Variable，TUSHARE_TOKEN 或 TS_TOKEN
+          TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN || secrets.TS_TOKEN || vars.TUSHARE_TOKEN || vars.TS_TOKEN }}
           SKIP_DATA: ${{ inputs.skip_data }}
         run: |
           if [ -z "$TUSHARE_TOKEN" ]; then
