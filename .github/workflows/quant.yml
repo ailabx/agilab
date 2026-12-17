@@ -52,12 +52,18 @@ jobs:
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
           SKIP_DATA: ${{ inputs.skip_data }}
         run: |
-          if [ -z "$TUSHARE_TOKEN" ] || [ "$SKIP_DATA" = "true" ]; then
-            echo "::notice::未配置 TUSHARE_TOKEN 或选择跳过数据下载，本次仅用仓库已有数据回测"
+          if [ -z "$TUSHARE_TOKEN" ]; then
+            echo "::warning::仓库 Secret 里没有 TUSHARE_TOKEN，本次不会下载新行情，只能用仓库已有数据回测（数据日期不会前移）"
+            echo "### ⚠️ TUSHARE_TOKEN 缺失，本次未下载新数据" >> "$GITHUB_STEP_SUMMARY"
+            echo "请在 Settings → Secrets and variables → Actions → Secrets 新建名为 \`TUSHARE_TOKEN\` 的 secret。" >> "$GITHUB_STEP_SUMMARY"
+            python build_site.py --no-data
+          elif [ "$SKIP_DATA" = "true" ]; then
+            echo "::notice::手动选择了跳过数据下载，本次仅用仓库已有数据回测"
             python build_site.py --no-data
           else
             python build_site.py
           fi
+          python -c "import json;d=json.load(open('site/data/summary.json',encoding='utf-8'));s=d.get('update_status') or {};print('>>> as_of=%s generated_at=%s today=%s' % (d.get('as_of'), d.get('generated_at'), s.get('today')))" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # 2) 把本次增量下载的数据回写到仓库，下次构建从最新日期继续
       - name: Commit updated data
