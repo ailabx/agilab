@@ -1,8 +1,23 @@
 {
-  "ok": false,
-  "started_at": "2026-12-17 09:35:38",
-  "finished_at": "2026-12-17 09:35:38",
+  "ok": true,
+  "started_at": "2026-12-17 09:38:17",
+  "finished_at": "2026-12-17 09:38:35",
   "today": "20261217",
-  "steps": {},
-  "error": "Tushare 初始化失败: No module named 'six'"
+  "steps": {
+    "etf_daily": {
+      "symbols": 26,
+      "new_rows": 0,
+      "failed": []
+    },
+    "fund_nav": {
+      "symbols": 10,
+      "new_rows": 0,
+      "failed": []
+    },
+    "share": {
+      "symbols": 16,
+      "new_rows": 16,
+      "failed": []
+    }
+  }
 }
