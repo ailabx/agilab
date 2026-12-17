@@ -1,17 +1,17 @@
 {
   "ok": true,
-  "started_at": "2026-12-17 17:29:52",
-  "finished_at": "2026-12-17 17:30:50",
-  "today": "20261217",
+  "started_at": "2026-12-18 00:11:21",
+  "finished_at": "2026-12-18 00:12:01",
+  "today": "20261218",
   "steps": {
     "etf_daily": {
       "symbols": 26,
-      "new_rows": 26,
+      "new_rows": 0,
       "failed": []
     },
     "fund_nav": {
       "symbols": 10,
-      "new_rows": 0,
+      "new_rows": 10,
       "failed": []
     },
     "share": {
