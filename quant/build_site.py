@@ -538,6 +538,7 @@ def topbar(as_of: str, active: str = "index") -> str:
     nav_items = [
         ("index.html", "总览", "index"),
         ("all.html", "策略对比", "all"),
+        ("screen_etf.html", "ETF筛选", "screen_etf"),
         ("about.html", "关于我们", "about"),
     ]
     links = "".join(
@@ -1154,6 +1155,213 @@ def build_about_page(as_of: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 页面：场内 ETF 筛选（v11_plus 标的池）
+# ---------------------------------------------------------------------------
+
+SCREEN_CSS = """
+.screen-table th.sortable { cursor: pointer; user-select: none; }
+.screen-table th.sortable:hover { color: var(--accent); }
+.screen-table th .arrow { font-size: 10px; margin-left: 3px; color: var(--accent); }
+.screen-table td.sym { text-align: left; }
+.screen-table td.sym .code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 11.5px; color: var(--muted); margin-right: 6px; }
+.screen-table tr.cash-row td { background: #fafcfe; }
+.screen-table tr.is-hold td:first-child { border-left: 3px solid var(--up); }
+.pill { display: inline-block; padding: 1px 7px; border-radius: 3px; font-size: 11px; }
+.pill.hold { background: rgba(192,57,43,.1); color: var(--up); }
+.pill.flat { background: #eef2f7; color: var(--muted); }
+.pill.ok { background: rgba(30,142,106,.1); color: var(--down); }
+.pill.no { background: #f1f4f8; color: var(--muted); }
+.rule-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.9; }
+.rule-list code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; background: #f1f4f8; padding: 1px 5px; border-radius: 3px; }
+"""
+
+
+def build_screen_etf_page(data: Dict[str, Any], as_of: str) -> str:
+    name = data.get("toml", "v11_plus.toml")
+
+    def cell_pct(v: Optional[float]) -> str:
+        if v is None:
+            return '<td class="muted">—</td>'
+        return f'<td class="{cls_of(v)}">{v * 100:+.2f}%</td>'
+
+    rows_html = []
+    for r in data["rows"]:
+        sid = "is-hold" if r["signal"] == 1 else ""
+        hold_pill = '<span class="pill hold">持仓</span>' if r["signal"] == 1 else '<span class="pill flat">空仓</span>'
+        # 买入/卖出条件满足数（如 "2/2"）
+        buy_pill = (f'<span class="pill ok">{r["buy_count"]}/{r["buy_need"]} 满足</span>'
+                    if r["buy_ok"] else f'<span class="pill no">{r["buy_count"]}/{r["buy_need"]}</span>')
+        sell_pill = (f'<span class="pill ok">{r["sell_count"]}/{r["sell_need"]} 触发</span>'
+                     if r["sell_ok"] else f'<span class="pill no">{r["sell_count"]}/{r["sell_need"]}</span>')
+        rows_html.append(
+            f'<tr class="{sid}" data-sym="{esc(r["symbol"])}">'
+            f'<td class="right muted">{r["rank"]}</td>'
+            f'<td class="sym"><span class="code">{esc(r["symbol"])}</span><b>{esc(r["name"])}</b></td>'
+            f'<td class="{cls_of(r["cs"])}"><b>{num(r["cs"], 2)}</b></td>'
+            f'<td>{num(r["trend_score2"], 3)}</td>'
+            f'<td class="{cls_of(r["rsrs_right"])}">{num(r["rsrs_right"], 2)}</td>'
+            f'<td style="text-align:center">{buy_pill}</td>'
+            f'<td style="text-align:center">{sell_pill}</td>'
+            f'<td style="text-align:center">{hold_pill}</td>'
+            f'{cell_pct(r["r1"])}{cell_pct(r["r5"])}{cell_pct(r["r20"])}{cell_pct(r["r120"])}'
+            f'</tr>'
+        )
+
+    cash_html = ""
+    cash = data.get("cash")
+    if cash:
+        cash_html = (
+            f'<tr class="cash-row">'
+            f'<td class="right muted">—</td>'
+            f'<td class="sym"><span class="code">{esc(cash["symbol"])}</span><b>{esc(cash["name"])}</b> '
+            f'<span class="tag">承接腿 · 不参与候选/排序</span></td>'
+            f'<td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>'
+            f'<td style="text-align:center" class="muted">—</td>'
+            f'<td style="text-align:center" class="muted">—</td>'
+            f'<td style="text-align:center"><span class="pill flat">资金池</span></td>'
+            f'{cell_pct(cash["r1"])}{cell_pct(cash["r5"])}{cell_pct(cash["r20"])}{cell_pct(cash["r120"])}'
+            f'</tr>'
+        )
+
+    buy_rules = "".join(f"<li><code>{esc(x)}</code></li>" for x in data.get("buy_rules", []))
+    sell_rules = "".join(f"<li><code>{esc(x)}</code></li>" for x in data.get("sell_rules", []))
+
+    body = f"""
+<style>{SCREEN_CSS}</style>
+<div class="wrap">
+  <div class="crumb"><a href="index.html">总览</a> / ETF 筛选</div>
+  <div class="hero">
+    <div>
+      <h1>场内 ETF 筛选</h1>
+      <div class="sub">标的池与指标来自 <span class="mono">{esc(name)}</span> · {esc(data.get("strategy_name", ""))} · 数据截至 {esc(data.get("as_of", as_of))}</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h">
+      <h2>候选标的排名</h2>
+      <span class="hint">默认按 TOML 的 order_by 降序 · 点击表头可切换排序</span>
+    </div>
+    <div class="card-b scroll">
+      <table class="screen-table" id="etfTable">
+        <thead>
+          <tr>
+            <th class="sortable" data-key="rank">#<span class="arrow"></span></th>
+            <th style="text-align:left">标的</th>
+            <th class="sortable" data-key="cs">排序分 cs_zscore<span class="arrow"></span></th>
+            <th class="sortable" data-key="trend_score2">trend_score2<span class="arrow"></span></th>
+            <th class="sortable" data-key="rsrs_right">rsrs_right<span class="arrow"></span></th>
+            <th>买入条件</th>
+            <th>卖出条件</th>
+            <th>状态</th>
+            <th class="sortable" data-key="r1">昨日<span class="arrow"></span></th>
+            <th class="sortable" data-key="r5">一周<span class="arrow"></span></th>
+            <th class="sortable" data-key="r20">20 日<span class="arrow"></span></th>
+            <th class="sortable" data-key="r120">半年<span class="arrow"></span></th>
+          </tr>
+        </thead>
+        <tbody>{"".join(rows_html)}{cash_html}</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="card-h"><h2>信号规则</h2><span class="hint">与回测引擎逐字一致</span></div>
+      <div class="card-b">
+        <div class="stat-row">
+          <span>topk <b>{data.get("topk", 4)}</b></span>
+          <span>buffer <b>{data.get("buffer", 1)}</b></span>
+          <span>RSRS <b>n={data.get("rsrs", {}).get("n", 18)} / m={data.get("rsrs", {}).get("m", 600)}</b></span>
+          <span>trend_score2 窗口 <b>{data.get("trend_period", 20)}</b></span>
+        </div>
+        <p class="note blue" style="margin:0 0 12px">
+          买入需同时满足以下 <b>{data.get("buy_at_least_count", 2)}</b> 条：
+          <ul class="rule-list">{buy_rules}</ul>
+        </p>
+        <p class="note" style="margin:0 0 12px">
+          卖出满足以下任意 <b>{data.get("sell_at_least_count", 1)}</b> 条：
+          <ul class="rule-list">{sell_rules}</ul>
+        </p>
+        <p class="muted" style="font-size:12px;line-height:1.8;margin:0">
+          「买入条件」列显示当前满足条件的条数 / 要求条数；「卖出条件」同理。
+          排序分 = TOML 中的 <span class="mono">{esc(data.get("order_by", ""))}</span>，
+          即 trend_score2 在当日截面上的 zscore。
+        </p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>口径说明</h2><span class="hint">收益为后复权（adj_close）计算</span></div>
+      <div class="card-b">
+        <ul class="rule-list">
+          <li>昨日：最近 1 个交易日收益</li>
+          <li>一周：最近 5 个交易日收益</li>
+          <li>20 日 / 半年：最近 20 / 120 个交易日收益</li>
+          <li>trend_score2 = 对数价格加权最小二乘的年化收益 × R²（周期 {data.get("trend_period", 20)}）</li>
+          <li>rsrs_right = RSRS 右偏标准分（β 的 n 日回归、标准化窗口 m 日）</li>
+          <li>承接腿 <span class="mono">{esc(data.get("cash_symbol", ""))}</span> 只做闲置资金配置，不参与候选与排序</li>
+          <li>全部数据来自本地 CSV，与页面「策略详情」同源；不构成投资建议</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{footer_block(brief=True)}
+"""
+
+    scripts = r"""
+(function () {
+  var table = document.getElementById('etfTable');
+  if (!table) return;
+  var tbody = table.querySelector('tbody');
+  var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+  var cashRows = rows.filter(function (r) { return r.classList.contains('cash-row'); });
+  var dataRows = rows.filter(function (r) { return !r.classList.contains('cash-row'); });
+  var state = { key: null, dir: -1 };
+
+  function val(row, key) {
+    var cell = row.children[{
+      rank: 0, cs: 2, trend_score2: 3, rsrs_right: 4,
+      r1: 8, r5: 9, r20: 10, r120: 11
+    }[key]];
+    if (!cell) return null;
+    var t = cell.textContent.trim();
+    if (t === '—' || t === '') return null;
+    var n = parseFloat(t.replace(/[+%]/g, ''));
+    return isNaN(n) ? null : n;
+  }
+
+  function sortBy(key, dir) {
+    dataRows.sort(function (a, b) {
+      var va = val(a, key), vb = val(b, key);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return (va - vb) * dir;
+    });
+    dataRows.forEach(function (r) { tbody.appendChild(r); });
+    cashRows.forEach(function (r) { tbody.appendChild(r); });
+    Array.prototype.slice.call(table.querySelectorAll('th.sortable')).forEach(function (th) {
+      var arrow = th.querySelector('.arrow');
+      if (arrow) arrow.textContent = (th.dataset.key === key) ? (dir > 0 ? '\u25b2' : '\u25bc') : '';
+    });
+  }
+
+  table.querySelectorAll('th.sortable').forEach(function (th) {
+    th.addEventListener('click', function () {
+      var key = th.dataset.key;
+      if (state.key === key) { state.dir = -state.dir; } else { state.key = key; state.dir = -1; }
+      sortBy(key, state.dir);
+    });
+  });
+
+  sortBy('cs', -1);
+})();
+"""
+    return page_shell("场内 ETF 筛选", as_of, "screen_etf", body, scripts)
+
+
+# ---------------------------------------------------------------------------
 # summary.json
 # ---------------------------------------------------------------------------
 
@@ -1270,7 +1478,20 @@ def main() -> int:
     summary = build_summary(results, status)
     (DATA_OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"[site] 已生成 {len(written)} 个策略页 + index.html + all.html + about.html")
+    # ETF 筛选（v11_plus 标的池）：数据在任何环境下都能从本地 CSV 现算，不依赖网络
+    try:
+        from screen_etf import compute_etf_screen
+
+        etf_screen = compute_etf_screen()
+        (DATA_OUT / "screen_etf.json").write_text(
+            json.dumps(etf_screen, ensure_ascii=False, indent=2), encoding="utf-8")
+        (SITE_DIR / "screen_etf.html").write_text(
+            build_screen_etf_page(etf_screen, as_of_all), encoding="utf-8")
+        print(f"[site] 已生成 ETF 筛选页 screen_etf.html（{len(etf_screen.get('rows', []))} 只候选，截至 {etf_screen.get('as_of')}）")
+    except Exception as exc:
+        print(f"[warn] ETF 筛选页生成失败: {exc}")
+
+    print(f"[site] 已生成 {len(written)} 个策略页 + index.html + all.html + about.html + screen_etf.html")
     print(f"[site] 数据截至 {as_of_all}，输出目录: {SITE_DIR}")
     return 0
 

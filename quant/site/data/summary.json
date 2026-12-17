@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-17 09:38",
+  "generated_at": "2026-12-17 15:48",
   "as_of": "2026-12-16",
   "update_status": {
     "ok": true,
-    "started_at": "2026-12-17 09:38:17",
-    "finished_at": "2026-12-17 09:38:35",
+    "started_at": "2026-12-17 09:39:29",
+    "finished_at": "2026-12-17 09:40:15",
     "today": "20261217",
     "steps": {
       "etf_daily": {
