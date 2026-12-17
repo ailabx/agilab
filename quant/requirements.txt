@@ -3,6 +3,7 @@ pandas>=2.0
 numpy>=1.24
 pyarrow>=12.0          # data/fut/panel.parquet 读写（期货模块需要）
 tushare>=1.2.89        # 数据下载（仅更新数据时需要，纯回测可离线）
+six>=1.16              # tushare 运行时依赖（新版 tushare 未自动带入，缺失会导致 pro_api 初始化失败）
 
 # 测试
 pytest>=7.0
