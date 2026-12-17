@@ -1,12 +1,12 @@
 {
   "ok": true,
-  "started_at": "2026-12-17 16:06:25",
-  "finished_at": "2026-12-17 16:07:08",
+  "started_at": "2026-12-17 17:29:52",
+  "finished_at": "2026-12-17 17:30:50",
   "today": "20261217",
   "steps": {
     "etf_daily": {
       "symbols": 26,
-      "new_rows": 0,
+      "new_rows": 26,
       "failed": []
     },
     "fund_nav": {
