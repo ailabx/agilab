@@ -1,25 +1,25 @@
 {
-  "generated_at": "2026-12-16 14:50",
-  "as_of": "2026-12-15",
+  "generated_at": "2026-12-17 09:27",
+  "as_of": "2026-12-16",
   "update_status": {
     "ok": true,
-    "started_at": "2026-12-16 11:03:29",
-    "finished_at": "2026-12-16 11:03:46",
-    "today": "20261216",
+    "started_at": "2026-12-17 09:26:42",
+    "finished_at": "2026-12-17 09:27:10",
+    "today": "20261217",
     "steps": {
       "etf_daily": {
         "symbols": 26,
-        "new_rows": 0,
+        "new_rows": 26,
         "failed": []
       },
       "fund_nav": {
         "symbols": 10,
-        "new_rows": 0,
+        "new_rows": 10,
         "failed": []
       },
       "share": {
         "symbols": 16,
-        "new_rows": 16,
+        "new_rows": 32,
         "failed": []
       }
     }
@@ -29,14 +29,14 @@
       "slug": "v11_plus",
       "name": "ETF趋势轮动RSRS v11_plus",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "daily调仓 | daily_exit=False | daily_entry=False",
-      "annual_return": 0.320875,
-      "annual_vol": 0.143517,
-      "sharpe": 2.2358,
+      "annual_return": 0.319775,
+      "annual_vol": 0.143491,
+      "sharpe": 2.2285,
       "max_drawdown": -0.091696,
-      "total_return": 5.42189,
-      "n_rebalance": 1352,
+      "total_return": 5.393285,
+      "n_rebalance": 1354,
       "yearly": {
         "2020": 0.2685,
         "2021": 0.1751,
@@ -44,13 +44,18 @@
         "2023": 0.3925,
         "2024": 0.3848,
         "2025": 0.3346,
-        "2026": 0.2518
+        "2026": 0.2462
       },
       "positions": [
         {
           "symbol": "511090.SH",
           "name": "鹏扬中债-30年期国债ETF",
-          "weight": 1.0
+          "weight": 0.7
+        },
+        {
+          "symbol": "159985.SZ",
+          "name": "华夏饲料豆粕期货ETF",
+          "weight": 0.3
         }
       ]
     },
@@ -58,14 +63,14 @@
       "slug": "etf_rotation_v11",
       "name": "ETF趋势轮动RSRS v11",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "daily调仓 | daily_exit=False | daily_entry=False",
-      "annual_return": 0.31116,
-      "annual_vol": 0.137359,
-      "sharpe": 2.2653,
+      "annual_return": 0.312065,
+      "annual_vol": 0.13733,
+      "sharpe": 2.2724,
       "max_drawdown": -0.096664,
-      "total_return": 5.11279,
-      "n_rebalance": 1154,
+      "total_return": 5.147668,
+      "n_rebalance": 1156,
       "yearly": {
         "2020": 0.3067,
         "2021": 0.2193,
@@ -73,18 +78,18 @@
         "2023": 0.4157,
         "2024": 0.2386,
         "2025": 0.3323,
-        "2026": 0.272
+        "2026": 0.2793
       },
       "positions": [
         {
-          "symbol": "511090.SH",
-          "name": "鹏扬中债-30年期国债ETF",
-          "weight": 0.2502
+          "symbol": "159985.SZ",
+          "name": "华夏饲料豆粕期货ETF",
+          "weight": 0.25
         },
         {
-          "symbol": "515880.SH",
-          "name": "国泰中证全指通信ETF",
-          "weight": 0.2336
+          "symbol": "511090.SH",
+          "name": "鹏扬中债-30年期国债ETF",
+          "weight": 0.2477
         }
       ]
     },
@@ -92,13 +97,13 @@
       "slug": "flow_cta_rotation",
       "name": "申赎资金流CTA轮动",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "monthly调仓 | daily_exit=True | daily_entry=True",
-      "annual_return": 0.209212,
-      "annual_vol": 0.194565,
-      "sharpe": 1.0753,
+      "annual_return": 0.209076,
+      "annual_vol": 0.194508,
+      "sharpe": 1.0749,
       "max_drawdown": -0.215182,
-      "total_return": 2.558985,
+      "total_return": 2.558987,
       "n_rebalance": 540,
       "yearly": {
         "2020": 0.1023,
@@ -115,11 +120,11 @@
       "slug": "rrg_conditional",
       "name": "RRG条件拥挤轮动",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "monthly调仓 | daily_exit=False | daily_entry=False",
-      "annual_return": 0.208745,
-      "annual_vol": 0.17288,
-      "sharpe": 1.2075,
+      "annual_return": 0.208609,
+      "annual_vol": 0.172829,
+      "sharpe": 1.207,
       "max_drawdown": -0.195331,
       "total_return": 2.549805,
       "n_rebalance": 68,
@@ -138,13 +143,13 @@
       "slug": "mixed_rotation_demo",
       "name": "混合趋势轮动 demo",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "weekly调仓 | daily_exit=False | daily_entry=False",
-      "annual_return": 0.115537,
-      "annual_vol": 0.170275,
-      "sharpe": 0.6785,
+      "annual_return": 0.115464,
+      "annual_vol": 0.170225,
+      "sharpe": 0.6783,
       "max_drawdown": -0.226573,
-      "total_return": 1.080916,
+      "total_return": 1.080917,
       "n_rebalance": 269,
       "yearly": {
         "2020": 0.1316,
@@ -157,8 +162,8 @@
       },
       "positions": [
         {
-          "symbol": "513500.SH",
-          "name": "博时标普500ETF(QDII)",
+          "symbol": "159915.SZ",
+          "name": "易方达创业板ETF",
           "weight": 0.5
         }
       ]
@@ -167,13 +172,13 @@
       "slug": "aggressive",
       "name": "进取档",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "恒定权重 | quarterly再平衡",
-      "annual_return": 0.096098,
-      "annual_vol": 0.089545,
-      "sharpe": 1.0732,
+      "annual_return": 0.095217,
+      "annual_vol": 0.089532,
+      "sharpe": 1.0635,
       "max_drawdown": -0.110756,
-      "total_return": 0.849631,
+      "total_return": 0.840355,
       "n_rebalance": 27,
       "yearly": {
         "2020": 0.2399,
@@ -182,7 +187,7 @@
         "2023": 0.081,
         "2024": 0.1469,
         "2025": 0.134,
-        "2026": -0.0124
+        "2026": -0.0174
       },
       "positions": [
         {
@@ -236,13 +241,13 @@
       "slug": "balanced",
       "name": "平衡档",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "恒定权重 | quarterly再平衡",
-      "annual_return": 0.08992,
-      "annual_vol": 0.07339,
-      "sharpe": 1.2252,
+      "annual_return": 0.089102,
+      "annual_vol": 0.073383,
+      "sharpe": 1.2142,
       "max_drawdown": -0.078859,
-      "total_return": 0.780877,
+      "total_return": 0.772532,
       "n_rebalance": 27,
       "yearly": {
         "2020": 0.2041,
@@ -251,7 +256,7 @@
         "2023": 0.073,
         "2024": 0.134,
         "2025": 0.1154,
-        "2026": -0.0029
+        "2026": -0.0076
       },
       "positions": [
         {
@@ -305,13 +310,13 @@
       "slug": "conservative",
       "name": "稳健档",
       "start": "2020-01-02",
-      "end": "2026-12-15",
+      "end": "2026-12-16",
       "freq_note": "恒定权重 | quarterly再平衡",
-      "annual_return": 0.077129,
-      "annual_vol": 0.050981,
-      "sharpe": 1.5129,
+      "annual_return": 0.076519,
+      "annual_vol": 0.050978,
+      "sharpe": 1.501,
       "max_drawdown": -0.049811,
-      "total_return": 0.645396,
+      "total_return": 0.639641,
       "n_rebalance": 27,
       "yearly": {
         "2020": 0.1475,
@@ -320,7 +325,7 @@
         "2023": 0.0586,
         "2024": 0.1128,
         "2025": 0.0941,
-        "2026": 0.0048
+        "2026": 0.0013
       },
       "positions": [
         {
