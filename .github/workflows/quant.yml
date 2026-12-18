@@ -117,51 +117,10 @@ jobs:
           enablement: true
 
       - name: Upload artifact
-        id: upload
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
-      # 直接用上一步返回的 artifact_id 创建 Pages 部署。
-      # 不用 actions/deploy-pages：它每次都要按名字「github-pages」查一遍 artifact 列表，
-      # 该查询接口偶发返回空（artifact 实际已上传），导致部署 0 秒失败。
-      # 按 ID 部署不经过那次查询，从源头消除这个失败点。
       - name: Deploy to GitHub Pages
         id: deployment
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
-        run: |
-          set -euo pipefail
-          # 1) 取 OIDC token（与 actions/deploy-pages 完全一致：不带 audience 参数）
-          oidc_token=$(curl -sS -f -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}" | jq -r '.value')
-          # 2) 按 artifact_id 创建部署（必填：artifact_id / oidc_token / pages_build_version）
-          resp=$(curl -sS -X POST \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages/deployments" \
-            -d "{\"artifact_id\": ${ARTIFACT_ID}, \"oidc_token\": \"${oidc_token}\", \"pages_build_version\": \"${GITHUB_SHA}\"}")
-          if [ -z "$(echo "${resp}" | jq -r '.id // empty')" ]; then
-            echo "::error::创建 Pages 部署失败，API 返回：${resp}"
-            exit 1
-          fi
-          dep_id=$(echo "${resp}" | jq -r '.id')
-          echo "已创建 Pages 部署 id=${dep_id}，等待构建完成..."
-          # 3) 轮询部署状态直到 succeed / failure（Pages 后端异步构建）
-          for i in $(seq 1 60); do
-            st=$(curl -sS -f -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages/deployments/${dep_id}" | jq -r '.status')
-            echo "  [${i}] ${st}"
-            case "${st}" in
-              succeed) echo "部署成功"; break ;;
-              failed|failure) echo "::error::Pages 部署失败（status=${st}）"; exit 1 ;;
-            esac
-            sleep 10
-          done
-          if [ "${st}" != "succeed" ]; then
-            echo "::error::Pages 部署超时（最后状态 ${st}）"; exit 1
-          fi
-          echo "page_url=$(echo "${resp}" | jq -r '.page_url')" >> "$GITHUB_OUTPUT"
+        uses: actions/deploy-pages@v4
