@@ -9,6 +9,7 @@ on:
   push:
     paths:
       - "quant/site/**"
+      - ".github/workflows/quant.yml"
   workflow_dispatch:
     inputs:
       skip_data:
@@ -122,4 +123,37 @@ jobs:
 
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+
+      # deploy-pages 偶发因 GitHub artifact API 瞬时抖动失败
+      # （报「No artifacts named "github-pages" were found」，但 artifact 实际已上传成功）。
+      # 官方建议稍后重试：首次失败后等待 30 秒自动重试，最多再试 2 次。
+      - name: Wait before retry (attempt 2)
+        if: steps.deployment.outcome == 'failure'
+        run: |
+          echo "首次部署失败（多为 GitHub artifact/Pages API 瞬时抖动），30 秒后重试..."
+          sleep 30
+      - name: Deploy to GitHub Pages (retry 1)
+        id: deployment_r1
+        continue-on-error: true
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before retry (attempt 3)
+        if: steps.deployment.outcome == 'failure' && steps.deployment_r1.outcome == 'failure'
+        run: |
+          echo "第 1 次重试仍失败，60 秒后进行第 2 次重试..."
+          sleep 60
+      - name: Deploy to GitHub Pages (retry 2)
+        id: deployment_r2
+        continue-on-error: true
+        if: steps.deployment.outcome == 'failure' && steps.deployment_r1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      # 三次都失败才让 job 失败（便于告警与手动 Re-run）
+      - name: Fail if all deploy attempts failed
+        if: steps.deployment.outcome == 'failure' && steps.deployment_r1.outcome == 'failure' && steps.deployment_r2.outcome == 'failure'
+        run: |
+          echo "::error::GitHub Pages 部署连续 3 次失败（artifact/Pages API 异常），请稍后手动 Re-run"
+          exit 1
