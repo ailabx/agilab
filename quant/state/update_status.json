@@ -1,8 +1,8 @@
 {
   "ok": true,
-  "started_at": "2026-12-19 00:08:00",
-  "finished_at": "2026-12-19 00:08:56",
-  "today": "20261219",
+  "started_at": "2026-12-22 03:44:42",
+  "finished_at": "2026-12-22 03:45:41",
+  "today": "20261222",
   "steps": {
     "etf_daily": {
       "symbols": 26,
@@ -16,7 +16,7 @@
     },
     "share": {
       "symbols": 16,
-      "new_rows": 16,
+      "new_rows": 32,
       "failed": []
     }
   }
