@@ -157,6 +157,7 @@ def run_signal_strategy(cfg: Dict[str, Any], start: str, end: str) -> Dict[str, 
 
     daily_exit = bool(reb_cfg.get("daily_exit", False))  # RRG 型：离场信号每日生效
     daily_entry = bool(reb_cfg.get("daily_entry", False))  # CTA 型：非调仓日事件触发补仓
+    entry_delay = int(reb_cfg.get("entry_delay", 0))  # 买入信号延迟 N 天确认（>=0）
     commission = float(bt_cfg.get("commission", 0.0001))
     benchmark_code = bt_cfg.get("benchmark", "") or cfg.get("benchmark", "")
 
@@ -276,6 +277,14 @@ def run_signal_strategy(cfg: Dict[str, Any], start: str, end: str) -> Dict[str, 
         sell_ok = sum(m.astype(float) for m in sell_mats) >= sell_at_least
     else:
         sell_ok = pd.DataFrame(False, index=dates, columns=symbols)
+
+    # ---- 买入延迟确认（可选）----
+    # entry_delay > 0 时，条件满足后延迟 N 天再触发买入信号。
+    # 这会把 buy_ok 向下平移 N 天：T 日满足 → T+N 日才真正变为可买入状态。
+    # sell_ok 仍按 T 日生效，离场不延迟。注意 shift 会在开头产生 NaN，填 False。
+    if entry_delay > 0:
+        buy_ok = buy_ok.shift(entry_delay).fillna(False).astype(bool)
+
     sig = stateful_signal(buy_ok, sell_ok)
     order_mat = ev.eval(order_by)
     # 日频事件进场的触发条件：
