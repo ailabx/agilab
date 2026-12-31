@@ -1,8 +1,8 @@
 {
   "ok": true,
-  "started_at": "2026-12-31 05:33:02",
-  "finished_at": "2026-12-31 05:34:05",
-  "today": "20261231",
+  "started_at": "2027-01-01 01:46:27",
+  "finished_at": "2027-01-01 01:47:43",
+  "today": "20270101",
   "steps": {
     "etf_daily": {
       "symbols": 26,
